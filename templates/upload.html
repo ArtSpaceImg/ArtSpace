@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Новая работа — ArtSpace{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Новая работа</h1>
+  <p>Опубликуйте свою работу — она сразу появится в общей ленте.</p>
+</section>
+
+<form class="upload-card" method="post" enctype="multipart/form-data" autocomplete="off">
+  <label class="field">
+    <span>Название</span>
+    <input name="title" required maxlength="80" placeholder="Например: «Северное сияние»">
+  </label>
+
+  <label class="field">
+    <span>Теги (через запятую)</span>
+    <input name="tags" maxlength="120" placeholder="digital, пейзаж, неон">
+  </label>
+
+  <label class="field">
+    <span>Изображение (файл)</span>
+    <input type="file" name="file" accept="image/*" id="fileInput">
+  </label>
+
+  <label class="field">
+    <span>…или ссылка на изображение</span>
+    <input name="url" type="url" placeholder="https://example.com/art.jpg">
+  </label>
+
+  <div class="preview" id="preview"></div>
+
+  {% with messages = get_flashed_messages() %}
+    {% if messages %}
+      <div class="flash">{{ messages|join(' ') }}</div>
+    {% endif %}
+  {% endwith %}
+
+  <div class="modal-actions">
+    <a href="{{ url_for('index') }}" class="btn btn-ghost">Отмена</a>
+    <button type="submit" class="btn btn-primary">Опубликовать</button>
+  </div>
+</form>
+
+<script>
+  const fileInput = document.getElementById('fileInput');
+  const preview = document.getElementById('preview');
+  if (fileInput) {
+    fileInput.addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        preview.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = reader.result;
+        preview.appendChild(img);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+</script>
+{% endblock %}

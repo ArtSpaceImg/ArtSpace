@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Обучение — ArtSpace{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>Обучение</h1>
+    <p>Уроки, гайды и материалы для художников.</p>
+</section>
+
+{% with messages = get_flashed_messages() %}
+{% if messages %}
+<div class="flash" style="margin-bottom:16px;">{{ messages|join(' ') }}</div>
+{% endif %}
+{% endwith %}
+
+{% if current_user.is_admin %}
+<details class="panel admin-add-panel">
+    <summary class="panel-title">+ Добавить материал <span class="hint">(только для админа)</span></summary>
+    <form method="post" action="{{ url_for('learn_add') }}"
+          enctype="multipart/form-data" class="form-grid"
+          style="margin-top:14px; max-width:none;">
+        <label class="field">
+            <span>Название</span>
+            <input name="title" required maxlength="120"
+                   placeholder="Например: «Основы цветовой композиции»">
+        </label>
+        <label class="field">
+            <span>Описание</span>
+            <textarea name="description" maxlength="2000" rows="4"
+                      placeholder="Краткое описание материала…"></textarea>
+        </label>
+        <label class="field">
+            <span>Обложка (файл, опционально)</span>
+            <input type="file" name="file" accept="image/*">
+        </label>
+        <label class="field">
+            <span>…или ссылка на обложку</span>
+            <input name="image" type="url" placeholder="https://example.com/cover.jpg">
+        </label>
+        <label class="field">
+            <span>Ссылка на материал (опционально)</span>
+            <input name="link" type="url" placeholder="https://example.com/lesson">
+        </label>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Добавить материал</button>
+        </div>
+    </form>
+</details>
+{% endif %}
+
+<section class="materials-grid">
+    {% if not materials %}
+    <div class="empty">
+        <h3>Пока нет материалов</h3>
+        <p>
+            {% if current_user.is_admin %}
+            Добавьте первый — он появится здесь.
+            {% else %}
+            Скоро здесь появятся уроки и гайды.
+            {% endif %}
+        </p>
+    </div>
+    {% endif %}
+
+    {% for m in materials %}
+    <article class="material-card {% if not m.image %}no-cover{% endif %}"
+             data-material-id="{{ m.id }}">
+
+        <div class="material-cover">
+            {% if m.image %}
+            <img src="{{ m.image }}" alt="{{ m.title }}" loading="lazy">
+            {% endif %}
+        </div>
+
+        <div class="material-body">
+            <h3 class="material-title">{{ m.title }}</h3>
+            {% if m.description %}
+            <p class="material-desc">{{ m.description }}</p>
+            {% endif %}
+        </div>
+
+        <div class="material-footer">
+            <span class="hint">{{ m.created_at|humanize }} · {{ m.author_name }}</span>
+            <div class="material-actions">
+                {% if m.link %}
+                <a href="{{ m.link }}" target="_blank" rel="noopener"
+                   class="btn btn-primary btn-sm">Открыть</a>
+                {% endif %}
+                {% if current_user.is_admin %}
+                <button type="button" class="icon-btn"
+                        data-action="delete-material"
+                        data-material-id="{{ m.id }}"
+                        title="Удалить материал">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none"
+                         stroke="currentColor" stroke-width="1.9"
+                         stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 6h18"/>
+                        <path d="M8 6V4h8v2"/>
+                        <path d="M6 6l1 14h10l1-14"/>
+                    </svg>
+                </button>
+                {% endif %}
+            </div>
+        </div>
+    </article>
+    {% endfor %}
+</section>
+{% endblock %}

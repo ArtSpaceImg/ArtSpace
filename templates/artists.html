@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Художники — ArtSpace{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Художники</h1>
+  <p>Авторы, которые делятся своими работами в сообществе.</p>
+</section>
+
+<section class="artists-grid">
+  {% if not artists %}
+    <div class="empty">
+      <h3>Пока никого нет</h3>
+      <p>Художники появятся здесь, как только опубликуют свои работы.</p>
+      {% if current_user.is_authenticated %}
+        <a href="{{ url_for('upload') }}" class="btn btn-primary">+ Стать первым</a>
+      {% else %}
+        <a href="{{ url_for('register') }}" class="btn btn-primary">Зарегистрироваться</a>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  {% for a in artists %}
+    <a class="artist-card" href="{{ url_for('artist_public', user_id=a.id) }}">
+      <div class="artist-avatar avatar" style="--h: {{ a.name|hue }}">
+        {% if a.avatar_url %}
+          <img src="{{ a.avatar_url }}" alt="{{ a.name }}" class="avatar-img">
+        {% else %}
+          {{ a.name|initial }}
+        {% endif %}
+      </div>
+      <div class="artist-body">
+        <div class="artist-name">
+          {{ a.name }}
+          {% if a.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
+        </div>
+        <div class="artist-stats">
+          <span>{{ a.artworks_count }} работ</span>
+          <span>·</span>
+          <span>{{ a.likes_total }} лайков</span>
+        </div>
+      </div>
+    </a>
+  {% endfor %}
+</section>
+{% endblock %}

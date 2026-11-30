@@ -1,0 +1,1051 @@
+import os
+import re
+import sqlite3
+import uuid
+import secrets
+import random
+from datetime import datetime, timedelta
+from functools import wraps
+from urllib.parse import quote
+
+from flask import (
+    Flask, render_template, request, redirect, url_for,
+    jsonify, g, flash, session, abort
+)
+from werkzeug.utils import secure_filename
+from werkzeug.security import generate_password_hash, check_password_hash
+
+from dotenv import load_dotenv
+load_dotenv()
+
+# ==================== Пути и конфиг ====================
+BASE_DIR     = os.path.abspath(os.path.dirname(__file__))
+INSTANCE_DIR = os.path.join(BASE_DIR, "instance")
+UPLOAD_DIR   = os.path.join(BASE_DIR, "static", "uploads")
+AVATAR_DIR   = os.path.join(UPLOAD_DIR, "avatars")
+BANNER_DIR   = os.path.join(UPLOAD_DIR, "banners")
+DB_PATH      = os.path.join(INSTANCE_DIR, "artspace.db")
+
+ALLOWED_EXT = {"png", "jpg", "jpeg", "gif", "webp", "svg"}
+
+for _d in (INSTANCE_DIR, UPLOAD_DIR, AVATAR_DIR, BANNER_DIR):
+    os.makedirs(_d, exist_ok=True)
+
+app = Flask(__name__)
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-artspace-secret")
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+app.permanent_session_lifetime = timedelta(days=30)
+
+SMTP_HOST    = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT    = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0") == "1"
+SMTP_USER    = os.environ.get("SMTP_USER", "").strip()
+SMTP_PASS    = os.environ.get("SMTP_PASS", "").strip()
+SMTP_FROM    = os.environ.get("SMTP_FROM", SMTP_USER or "noreply@artspace.local")
+
+if SMTP_HOST and not SMTP_USER:
+    print("[warn] SMTP_HOST задан, но SMTP_USER пуст — письма не будут отправляться")
+
+# ==================== Пресеты аватаров ====================
+def _preset_avatar(hue: int) -> str:
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">'
+        f'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0%" stop-color="hsl({hue},72%,68%)"/>'
+        f'<stop offset="100%" stop-color="hsl({(hue + 60) % 360},72%,45%)"/>'
+        f'</linearGradient></defs>'
+        f'<rect width="200" height="200" fill="url(#g)"/>'
+        f'<circle cx="100" cy="80" r="42" fill="#fff" opacity="0.4"/>'
+        f'<circle cx="55" cy="155" r="30" fill="#fff" opacity="0.25"/>'
+        f'<circle cx="150" cy="165" r="36" fill="#fff" opacity="0.2"/>'
+        f'</svg>'
+    )
+    return "data:image/svg+xml;charset=utf-8," + quote(svg)
+
+
+AVATAR_PRESETS = [_preset_avatar(h) for h in (250, 275, 300, 325, 205, 180, 20, 60)]
+
+
+# ==================== База данных ====================
+def get_db():
+    if "db" not in g:
+        g.db = sqlite3.connect(DB_PATH)
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys = ON")
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(exception=None):
+    db = g.pop("db", None)
+    if db is not None:
+        db.close()
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT NOT NULL,
+    email               TEXT NOT NULL UNIQUE,
+    password_hash       TEXT NOT NULL,
+    avatar_url          TEXT NOT NULL DEFAULT '',
+    banner_url          TEXT NOT NULL DEFAULT '',
+    role                TEXT NOT NULL DEFAULT 'user',
+    verified            INTEGER NOT NULL DEFAULT 0,
+    verify_code         TEXT NOT NULL DEFAULT '',
+    verify_code_created TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS artworks (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    title      TEXT NOT NULL,
+    tags       TEXT NOT NULL DEFAULT '',
+    image      TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS comments (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    artwork_id INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    text       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (artwork_id) REFERENCES artworks(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id)    REFERENCES users(id)    ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS likes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    artwork_id INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (user_id, artwork_id),
+    FOREIGN KEY (artwork_id) REFERENCES artworks(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id)    REFERENCES users(id)    ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_artworks_user ON artworks(user_id);
+CREATE INDEX IF NOT EXISTS idx_comments_art  ON comments(artwork_id);
+CREATE INDEX IF NOT EXISTS idx_likes_art     ON likes(artwork_id);
+
+CREATE TABLE IF NOT EXISTS materials (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    image       TEXT NOT NULL DEFAULT '',
+    link        TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_materials_created ON materials(created_at);
+"""
+
+
+def _schema_is_current(db) -> bool:
+    """True, если структура БД соответствует SCHEMA (по ключевым колонкам)."""
+    try:
+        users_cols    = {r[1] for r in db.execute("PRAGMA table_info(users)")}
+        artworks_cols = {r[1] for r in db.execute("PRAGMA table_info(artworks)")}
+        comments_cols = {r[1] for r in db.execute("PRAGMA table_info(comments)")}
+    except sqlite3.DatabaseError:
+        return False
+
+    if users_cols and not {"avatar_url", "banner_url", "role", "verified",
+                           "verify_code", "verify_code_created"} <= users_cols:
+        return False
+    if artworks_cols and "user_id" not in artworks_cols:
+        return False
+    if artworks_cols and "author" in artworks_cols:
+        return False
+    if comments_cols and "user_id" not in comments_cols:
+        return False
+    return True
+
+
+def init_db():
+    # Если файл БД существует, но схема старая — удаляем и создаём заново.
+    if os.path.exists(DB_PATH):
+        probe = sqlite3.connect(DB_PATH)
+        try:
+            ok = _schema_is_current(probe)
+        except Exception:
+            ok = False
+        probe.close()
+        if not ok:
+            os.remove(DB_PATH)
+            print("[init_db] Обнаружена старая схема БД — база пересоздана.")
+
+    db = sqlite3.connect(DB_PATH)
+    db.executescript(SCHEMA)
+    db.commit()
+
+    if db.execute("SELECT COUNT(*) AS c FROM users").fetchone() == 0:
+        _seed(db)
+    db.close()
+
+
+def _seed(db):
+    now = datetime.utcnow()
+    demo = [
+        ("Алиса Ветрова",  "alice@artspace.local", "password123"),
+        ("Марк Дюбов",     "mark@artspace.local",  "password123"),
+        ("Ирина Соколова", "irina@artspace.local", "password123"),
+        ("Дан Ким",        "dan@artspace.local",   "password123"),
+        ("Лена Райт",      "lena@artspace.local",  "password123"),
+        ("Олег Тень",      "oleg@artspace.local",  "password123"),
+    ]
+
+    db.execute(
+        "INSERT INTO users (name, email, password_hash, role, verified, created_at) "
+        "VALUES (?, ?, ?, 'admin', 1, ?)",
+        ("Администратор", "admin@artspace.local",
+         generate_password_hash("admin123"), now.isoformat())
+    )
+
+    user_ids = []
+    for name, email, pwd in demo:
+        cur = db.execute(
+            "INSERT INTO users (name, email, password_hash, verified, created_at) "
+            "VALUES (?, ?, ?, 1, ?)",
+            (name, email, generate_password_hash(pwd), now.isoformat())
+        )
+        user_ids.append(cur.lastrowid)
+
+    demos = [
+        (0, "Неоновый город", "digital, неон, город",       2),
+        (1, "Тихий лес",       "акварель, природа",          7),
+        (2, "Портрет №4",      "портрет, масло",             14),
+        (3, "Сны о море",      "иллюстрация, море",          26),
+        (4, "Геометрия утра",  "абстракция, минимализм",     40),
+        (5, "Космический кит", "фэнтези, космос",            61),
+    ]
+    art_ids = []
+    for i, (u, title, tags, hours) in enumerate(demos):
+        created = (now - timedelta(hours=hours)).isoformat()
+        cur = db.execute(
+            "INSERT INTO artworks (user_id, title, tags, image, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (user_ids[u], title, tags, _make_art(i), created)
+        )
+        art_ids.append(cur.lastrowid)
+
+    for _ in range(30):
+        try:
+            db.execute(
+                "INSERT INTO likes (artwork_id, user_id, created_at) "
+                "VALUES (?, ?, ?)",
+                (random.choice(art_ids), random.choice(user_ids), now.isoformat())
+            )
+        except sqlite3.IntegrityError:
+            pass
+
+    db.execute(
+        "INSERT INTO comments (artwork_id, user_id, text, created_at) "
+        "VALUES (?, ?, ?, ?)",
+        (art_ids[0], user_ids[1],
+         "Невероятная палитра! Как добилась такого свечения?", now.isoformat())
+    )
+    db.commit()
+
+
+def _make_art(seed: int, w: int = 900, ht: int = 675) -> str:
+    rnd = random.Random(seed * 7919 + 13)
+    base = rnd.randint(0, 360)
+    hue2 = (base + rnd.randint(90, 220)) % 360
+    shapes = ""
+    for _ in range(10):
+        cx, cy = rnd.randint(0, w), rnd.randint(0, ht)
+        r = rnd.randint(40, 200)
+        hue = (base + rnd.randint(0, 220)) % 360
+        op = round(0.10 + rnd.random() * 0.38, 2)
+        shapes += (
+            f'<circle cx="{cx}" cy="{cy}" r="{r}" '
+            f'fill="hsl({hue},85%,62%)" opacity="{op}"/>'
+        )
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{ht}" '
+        f'viewBox="0 0 {w} {ht}">'
+        f'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0%" stop-color="hsl({base},65%,18%)"/>'
+        f'<stop offset="100%" stop-color="hsl({hue2},70%,52%)"/>'
+        f'</linearGradient></defs>'
+        f'<rect width="{w}" height="{ht}" fill="url(#g)"/>{shapes}</svg>'
+    )
+    return "data:image/svg+xml;charset=utf-8," + quote(svg)
+
+
+# ==================== Пользователь в контексте ====================
+class AnonymousUser:
+    id = None
+    name = "Гость"
+    email = ""
+    avatar_url = ""
+    banner_url = ""
+    role = "guest"
+    is_authenticated = False
+    is_admin = False
+
+
+class AuthUser:
+    def __init__(self, row):
+        self.id           = row["id"]
+        self.name         = row["name"]
+        self.email        = row["email"]
+        self.avatar_url   = row["avatar_url"] or ""
+        self.banner_url   = row["banner_url"] or ""
+        self.role         = row["role"]
+        self.is_authenticated = True
+
+    @property
+    def is_admin(self):
+        return self.role == "admin"
+
+
+@app.context_processor
+def inject_user():
+    uid = session.get("user_id")
+    user = AnonymousUser()
+    if uid:
+        row = get_db().execute(
+            "SELECT id, name, email, avatar_url, banner_url, role "
+            "FROM users WHERE id = ?", (uid,)
+        ).fetchone()
+        if row:
+            user = AuthUser(row)
+        else:
+            session.clear()
+    return {"current_user": user, "avatar_presets": AVATAR_PRESETS}
+
+
+# ==================== Декораторы ====================
+def login_required(f):
+    @wraps(f)
+    def wrapper(*a, **kw):
+        if not session.get("user_id"):
+            if request.is_json or request.path.startswith(
+                ("/like", "/comment", "/admin", "/profile")
+            ):
+                return jsonify({"ok": False, "error": "auth_required"}), 401
+            return redirect(url_for("login", next=request.path))
+        return f(*a, **kw)
+    return wrapper
+
+
+def admin_required(f):
+    @wraps(f)
+    def wrapper(*a, **kw):
+        uid = session.get("user_id")
+        if not uid:
+            return jsonify({"ok": False, "error": "auth_required"}), 401
+        row = get_db().execute("SELECT role FROM users WHERE id=?", (uid,)).fetchone()
+        if not row or row["role"] != "admin":
+            return jsonify({"ok": False, "error": "forbidden"}), 403
+        return f(*a, **kw)
+    return wrapper
+
+
+# ==================== Фильтры Jinja ====================
+@app.template_filter("humanize")
+def humanize(value):
+    try:
+        dt = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return ""
+    sec = int((datetime.utcnow() - dt).total_seconds())
+    if sec < 60:    return "только что"
+    if sec < 3600:  return f"{sec // 60} мин назад"
+    if sec < 86400: return f"{sec // 3600} ч назад"
+    days = sec // 86400
+    if days < 30:   return f"{days} дн назад"
+    return dt.strftime("%d.%m.%Y")
+
+
+@app.template_filter("initial")
+def initial(name):
+    name = (name or "?").strip()
+    return name[0].upper() if name else "?"
+
+
+@app.template_filter("hue")
+def hue(name):
+    return sum(ord(c) for c in (name or "x")) % 360
+
+
+# ==================== Хелперы ====================
+def _allowed(filename: str) -> bool:
+    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXT
+
+
+def fetch_artworks(user_id=None, sort="new", q="", author_id=None):
+    db = get_db()
+    order = ("likes_count DESC, a.created_at DESC" if sort == "popular"
+             else "a.created_at DESC")
+    sql = (
+        "SELECT a.*, u.name AS author_name, u.avatar_url AS author_avatar, "
+        "(SELECT COUNT(*) FROM likes WHERE artwork_id = a.id) AS likes_count "
+        "FROM artworks a JOIN users u ON u.id = a.user_id"
+    )
+    where, params = [], []
+    if q:
+        where.append("(a.title LIKE ? OR a.tags LIKE ? OR u.name LIKE ?)")
+        like = f"%{q}%"
+        params += [like, like, like]
+    if author_id:
+        where.append("a.user_id = ?")
+        params.append(author_id)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += f" ORDER BY {order}"
+
+    rows = db.execute(sql, params).fetchall()
+
+    liked_ids = set()
+    if user_id:
+        for r in db.execute(
+            "SELECT artwork_id FROM likes WHERE user_id = ?", (user_id,)
+        ).fetchall():
+            liked_ids.add(r["artwork_id"])
+
+    result = []
+    for row in rows:
+        comments = db.execute(
+            "SELECT c.id, c.user_id, c.text, c.created_at, "
+            "       u.name AS author_name, u.avatar_url AS author_avatar "
+            "FROM comments c JOIN users u ON u.id = c.user_id "
+            "WHERE c.artwork_id = ? ORDER BY c.created_at ASC",
+            (row["id"],)
+        ).fetchall()
+
+        result.append({
+            "id":            row["id"],
+            "user_id":       row["user_id"],
+            "author_id":     row["user_id"],
+            "author_name":   row["author_name"],
+            "author_avatar": row["author_avatar"] or "",
+            "title":         row["title"],
+            "tags":          [t.strip() for t in (row["tags"] or "").split(",") if t.strip()],
+            "image":         row["image"],
+            "likes":         row["likes_count"],
+            "liked_by_me":   row["id"] in liked_ids,
+            "created_at":    row["created_at"],
+            "comments": [{
+                "id":            c["id"],
+                "author_id":     c["user_id"],
+                "author_name":   c["author_name"],
+                "author_avatar": c["author_avatar"] or "",
+                "text":          c["text"],
+                "created_at":    c["created_at"],
+            } for c in comments],
+        })
+    return result
+
+
+# ==================== Лента ====================
+@app.route("/")
+def index():
+    sort = request.args.get("sort", "new")
+    q    = request.args.get("q", "").strip()
+    artworks = fetch_artworks(user_id=session.get("user_id"), sort=sort, q=q)
+    return render_template("index.html", artworks=artworks, sort=sort, q=q)
+
+
+# ==================== Регистрация / вход ====================
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _send_code_email(email: str, code: str) -> bool:
+    """Отправляет код на email. Возвращает True при успехе.
+
+    Если SMTP не настроен — печатает код в консоль (dev-режим).
+    """
+    if not SMTP_HOST:
+        print("\n=== ArtSpace verification (SMTP не настроен) ===")
+        print(f"Email: {email}")
+        print(f"Code:  {code}")
+        print("===============================================\n")
+        return False
+
+    import smtplib
+    from email.message import EmailMessage
+    from email.utils import formataddr
+
+    msg = EmailMessage()
+    msg["Subject"] = "ArtSpace — код подтверждения"
+    msg["From"]    = SMTP_FROM
+    msg["To"]      = email
+
+    text_body = (
+        f"Здравствуйте!\n\n"
+        f"Ваш код подтверждения для входа в ArtSpace:\n\n"
+        f"    {code}\n\n"
+        f"Код действует 15 минут.\n"
+        f"Если вы не регистрировались — просто проигнорируйте это письмо.\n\n"
+        f"— ArtSpace"
+    )
+    html_body = f"""\
+<!doctype html>
+<html lang="ru">
+<body style="margin:0;padding:24px;background:#f4f5f8;
+             font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;">
+  <div style="max-width:480px;margin:0 auto;background:#fff;
+              border-radius:16px;padding:32px;
+              box-shadow:0 8px 24px -12px rgba(20,22,28,.15);">
+    <h1 style="margin:0 0 8px;font-size:22px;color:#14161c;">ArtSpace</h1>
+    <p style="margin:0 0 20px;color:#5b6070;font-size:14px;">
+      Подтверждение почты
+    </p>
+    <p style="margin:0 0 12px;color:#14161c;font-size:15px;">
+      Ваш код подтверждения:
+    </p>
+    <div style="font-size:32px;font-weight:800;letter-spacing:8px;
+                color:#6d4cff;background:#efeaff;
+                padding:16px 0;text-align:center;border-radius:12px;
+                font-family:ui-monospace,Menlo,monospace;">
+      {code}
+    </div>
+    <p style="margin:20px 0 0;color:#8e93a4;font-size:13px;line-height:1.5;">
+      Код действует <b>15 минут</b>. Если вы не регистрировались —
+      просто проигнорируйте это письмо.
+    </p>
+  </div>
+</body>
+</html>"""
+
+    msg.set_content(text_body)
+    msg.add_alternative(html_body, subtype="html")
+
+    try:
+        if SMTP_USE_SSL:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+                s.login(SMTP_USER, SMTP_PASS)
+                s.send_message(msg)
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+                s.ehlo()
+                s.starttls()
+                s.ehlo()
+                s.login(SMTP_USER, SMTP_PASS)
+                s.send_message(msg)
+
+        print(f"[email] Код отправлен на {email}")
+        return True
+
+    except smtplib.SMTPAuthenticationError:
+        print(f"[email] Ошибка авторизации SMTP для {SMTP_USER}. "
+              f"Проверьте SMTP_USER и SMTP_PASS (пароль приложения).")
+    except smtplib.SMTPException as e:
+        print(f"[email] SMTP-ошибка: {e}")
+    except Exception as e:
+        print(f"[email] Не удалось отправить письмо: {e}")
+
+    # Fallback: печатаем код в консоль, чтобы разработка не ломалась
+    print(f"[email fallback] Код для {email}: {code}")
+    return False
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if request.method == "GET":
+        return render_template("register.html", error=None)
+
+    name     = (request.form.get("name") or "").strip()[:40]
+    email    = (request.form.get("email") or "").strip().lower()
+    password = request.form.get("password") or ""
+
+    if not name or not email or len(password) < 8:
+        return render_template(
+            "register.html",
+            error="Заполните все поля (пароль ≥ 8 символов)."
+        ), 400
+    if not EMAIL_RE.match(email):
+        return render_template("register.html", error="Некорректный email."), 400
+
+    db = get_db()
+    exists = db.execute("SELECT id, verified FROM users WHERE email=?",
+                        (email,)).fetchone()
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    now = datetime.utcnow().isoformat()
+
+    if exists:
+        if exists["verified"]:
+            return render_template(
+                "register.html", error="Этот email уже зарегистрирован."
+            ), 400
+        db.execute(
+            "UPDATE users SET name=?, password_hash=?, "
+            "verify_code=?, verify_code_created=? WHERE id=?",
+            (name, generate_password_hash(password), code, now, exists["id"])
+        )
+    else:
+        db.execute(
+            "INSERT INTO users (name, email, password_hash, "
+            "verify_code, verify_code_created, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (name, email, generate_password_hash(password), code, now, now)
+        )
+    db.commit()
+    sent = _send_code_email(email, code)
+    if not sent:
+        flash("Письмо не удалось отправить автоматически — код выводится в консоль сервера.")
+    return redirect(url_for("verify", email=email))
+
+
+@app.route("/verify", methods=["GET", "POST"])
+def verify():
+    email = request.values.get("email", "").strip().lower()
+    if request.method == "GET":
+        return render_template("verify.html", email=email, error=None)
+
+    code = (request.form.get("code") or "").strip()
+    db = get_db()
+    row = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+
+    if not row or row["verified"]:
+        return render_template("verify.html", email=email,
+                               error="Пользователь не найден."), 400
+    if not code or code != row["verify_code"]:
+        return render_template("verify.html", email=email,
+                               error="Неверный код."), 400
+
+    try:
+        created = datetime.fromisoformat(row["verify_code_created"])
+    except ValueError:
+        created = datetime.utcnow()
+    if datetime.utcnow() - created > timedelta(minutes=15):
+        return render_template(
+            "verify.html", email=email,
+            error="Код истёк. Зарегистрируйтесь заново."
+        ), 400
+
+    db.execute(
+        "UPDATE users SET verified=1, verify_code='', verify_code_created='' "
+        "WHERE id=?", (row["id"],)
+    )
+    db.commit()
+
+    session.permanent = True
+    session["user_id"] = row["id"]
+    return redirect(url_for("index"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "GET":
+        return render_template("login.html", error=None)
+
+    email    = (request.form.get("email") or "").strip().lower()
+    password = request.form.get("password") or ""
+    db = get_db()
+    row = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+
+    if not row or not check_password_hash(row["password_hash"], password):
+        return render_template("login.html",
+                               error="Неверный email или пароль."), 400
+    if not row["verified"]:
+        return render_template(
+            "login.html",
+            error="Email не подтверждён."
+        ), 400
+
+    session.permanent = True
+    session["user_id"] = row["id"]
+    return redirect(url_for("index"))
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("index"))
+
+
+# ==================== Загрузка работ ====================
+@app.route("/upload", methods=["GET", "POST"])
+@login_required
+def upload():
+    if request.method == "GET":
+        return render_template("upload.html")
+
+    title     = (request.form.get("title") or "").strip()[:80]
+    tags_raw  = (request.form.get("tags") or "").strip()
+    image_url = (request.form.get("url") or "").strip()
+    file      = request.files.get("file")
+
+    if not title:
+        flash("Название обязательно.")
+        return redirect(url_for("upload"))
+
+    if file and file.filename and _allowed(file.filename):
+        ext = file.filename.rsplit(".", 1)[1].lower()
+        fname = f"{uuid.uuid4().hex}.{ext}"
+        file.save(os.path.join(UPLOAD_DIR, secure_filename(fname)))
+        image_path = url_for("static", filename=f"uploads/{fname}")
+    elif image_url:
+        image_path = image_url
+    else:
+        image_path = _make_art(abs(hash(title)) % 100)
+
+    tags = ", ".join(
+        t.strip().lstrip("#") for t in tags_raw.split(",") if t.strip()
+    )[:120]
+
+    db = get_db()
+    db.execute(
+        "INSERT INTO artworks (user_id, title, tags, image, created_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (session["user_id"], title, tags, image_path,
+         datetime.utcnow().isoformat())
+    )
+    db.commit()
+    return redirect(url_for("index"))
+
+
+# ==================== Лайки / комментарии / удаление ====================
+@app.route("/like/<int:artwork_id>", methods=["POST"])
+@login_required
+def like(artwork_id):
+    data   = request.get_json(silent=True) or {}
+    liked  = bool(data.get("liked", True))
+    uid    = session["user_id"]
+    db     = get_db()
+
+    if not db.execute("SELECT 1 FROM artworks WHERE id=?",
+                      (artwork_id,)).fetchone():
+        return jsonify({"ok": False, "error": "not_found"}), 404
+
+    exists = db.execute(
+        "SELECT id FROM likes WHERE user_id=? AND artwork_id=?",
+        (uid, artwork_id)
+    ).fetchone()
+
+    if liked and not exists:
+        db.execute(
+            "INSERT INTO likes (artwork_id, user_id, created_at) "
+            "VALUES (?, ?, ?)",
+            (artwork_id, uid, datetime.utcnow().isoformat())
+        )
+    elif not liked and exists:
+        db.execute("DELETE FROM likes WHERE id=?", (exists["id"],))
+    db.commit()
+
+    new_count = db.execute(
+        "SELECT COUNT(*) AS c FROM likes WHERE artwork_id=?", (artwork_id,)
+    ).fetchone()["c"]
+    still_liked = db.execute(
+        "SELECT 1 FROM likes WHERE user_id=? AND artwork_id=?",
+        (uid, artwork_id)
+    ).fetchone() is not None
+
+    return jsonify({"ok": True, "likes": new_count, "liked": still_liked})
+
+
+@app.route("/comment/<int:artwork_id>", methods=["POST"])
+@login_required
+def comment(artwork_id):
+    data = request.get_json(silent=True) or {}
+    text = (data.get("text") or "").strip()[:400]
+    if not text:
+        return jsonify({"ok": False, "error": "empty"}), 400
+
+    uid = session["user_id"]
+    db  = get_db()
+    if not db.execute("SELECT 1 FROM artworks WHERE id=?",
+                      (artwork_id,)).fetchone():
+        return jsonify({"ok": False, "error": "not_found"}), 404
+
+    created = datetime.utcnow().isoformat()
+    cur = db.execute(
+        "INSERT INTO comments (artwork_id, user_id, text, created_at) "
+        "VALUES (?, ?, ?, ?)", (artwork_id, uid, text, created)
+    )
+    db.commit()
+
+    row = db.execute("SELECT name FROM users WHERE id=?", (uid,)).fetchone()
+    return jsonify({
+        "ok": True,
+        "comment": {
+            "id":         cur.lastrowid,
+            "author":     row["name"],
+            "text":       text,
+            "created_at": created,
+        }
+    })
+
+
+@app.route("/delete/<int:artwork_id>", methods=["POST"])
+@login_required
+def delete_art(artwork_id):
+    uid = session["user_id"]
+    db  = get_db()
+    row = db.execute(
+        "SELECT a.user_id, u.role FROM artworks a "
+        "JOIN users u ON u.id=? WHERE a.id=?",
+        (uid, artwork_id)
+    ).fetchone()
+    if not row:
+        return jsonify({"ok": False, "error": "not_found"}), 404
+    if row["user_id"] != uid and row["role"] != "admin":
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+
+    db.execute("DELETE FROM artworks WHERE id=?", (artwork_id,))
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/comment/<int:comment_id>/delete", methods=["POST"])
+@login_required
+def delete_comment(comment_id):
+    uid = session["user_id"]
+    db  = get_db()
+    row = db.execute(
+        "SELECT c.user_id, u.role FROM comments c "
+        "JOIN users u ON u.id=? WHERE c.id=?",
+        (uid, comment_id)
+    ).fetchone()
+    if not row:
+        return jsonify({"ok": False, "error": "not_found"}), 404
+    if row["user_id"] != uid and row["role"] != "admin":
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+
+    db.execute("DELETE FROM comments WHERE id=?", (comment_id,))
+    db.commit()
+    return jsonify({"ok": True})
+
+
+# ==================== Профиль ====================
+@app.route("/profile")
+@login_required
+def profile():
+    uid = session["user_id"]
+    artworks = fetch_artworks(user_id=uid, author_id=uid)
+    likes_total = sum(a["likes"] for a in artworks)
+    return render_template(
+        "profile.html", artworks=artworks, likes_total=likes_total
+    )
+
+
+@app.route("/profile/update", methods=["POST"])
+@login_required
+def profile_update():
+    name = (request.form.get("name") or "").strip()[:40]
+    if not name:
+        flash("Имя обязательно.")
+        return redirect(url_for("profile"))
+    db = get_db()
+    db.execute("UPDATE users SET name=? WHERE id=?",
+               (name, session["user_id"]))
+    db.commit()
+    flash("Профиль обновлён.")
+    return redirect(url_for("profile"))
+
+
+@app.route("/profile/avatar", methods=["POST"])
+@login_required
+def profile_avatar():
+    uid = session["user_id"]
+    db  = get_db()
+
+    if request.is_json:
+        data = request.get_json(silent=True) or {}
+        url  = (data.get("url") or "").strip()
+        if not url or url not in AVATAR_PRESETS:
+            return jsonify({"ok": False, "error": "invalid_url"}), 400
+        db.execute("UPDATE users SET avatar_url=? WHERE id=?", (url, uid))
+        db.commit()
+        return jsonify({"ok": True, "url": url})
+
+    file = request.files.get("file")
+    if not file or not file.filename or not _allowed(file.filename):
+        return jsonify({"ok": False, "error": "invalid_file"}), 400
+    ext = file.filename.rsplit(".", 1)[1].lower()
+    fname = f"av_{uuid.uuid4().hex}.{ext}"
+    file.save(os.path.join(AVATAR_DIR, secure_filename(fname)))
+    url = url_for("static", filename=f"uploads/avatars/{fname}")
+    db.execute("UPDATE users SET avatar_url=? WHERE id=?", (url, uid))
+    db.commit()
+    return jsonify({"ok": True, "url": url})
+
+
+@app.route("/profile/banner", methods=["POST"])
+@login_required
+def profile_banner():
+    uid = session["user_id"]
+    file = request.files.get("file")
+    if not file or not file.filename or not _allowed(file.filename):
+        return jsonify({"ok": False, "error": "invalid_file"}), 400
+    ext = file.filename.rsplit(".", 1)[1].lower()
+    fname = f"bn_{uuid.uuid4().hex}.{ext}"
+    file.save(os.path.join(BANNER_DIR, secure_filename(fname)))
+    url = url_for("static", filename=f"uploads/banners/{fname}")
+    db = get_db()
+    db.execute("UPDATE users SET banner_url=? WHERE id=?", (url, uid))
+    db.commit()
+    return jsonify({"ok": True, "url": url})
+
+
+# ==================== Художники ====================
+@app.route("/artists")
+def artists():
+    db = get_db()
+    rows = db.execute("""
+        SELECT u.id, u.name, u.avatar_url, u.role,
+               COUNT(DISTINCT a.id) AS artworks_count,
+               COALESCE((
+                   SELECT COUNT(*) FROM likes l
+                   JOIN artworks a2 ON a2.id = l.artwork_id
+                   WHERE a2.user_id = u.id
+               ), 0) AS likes_total
+        FROM users u
+        JOIN artworks a ON a.user_id = u.id
+        GROUP BY u.id
+        ORDER BY likes_total DESC, artworks_count DESC, u.name
+    """).fetchall()
+
+    artists_list = [{
+        "id":             r["id"],
+        "name":           r["name"],
+        "avatar_url":     r["avatar_url"] or "",
+        "artworks_count": r["artworks_count"],
+        "likes_total":    r["likes_total"],
+        "is_admin":       r["role"] == "admin",
+    } for r in rows]
+    return render_template("artists.html", artists=artists_list)
+
+
+@app.route("/artist/<int:user_id>")
+def artist_public(user_id):
+    db  = get_db()
+    row = db.execute(
+        "SELECT id, name, avatar_url, banner_url, role "
+        "FROM users WHERE id=?", (user_id,)
+    ).fetchone()
+    if not row:
+        abort(404)
+
+    artworks    = fetch_artworks(user_id=session.get("user_id"),
+                                author_id=user_id, sort="new")
+    likes_total = sum(a["likes"] for a in artworks)
+
+    artist = {
+        "id":         row["id"],
+        "name":       row["name"],
+        "avatar_url": row["avatar_url"] or "",
+        "banner_url": row["banner_url"] or "",
+        "is_admin":   row["role"] == "admin",
+    }
+    return render_template(
+        "artist_public.html",
+        artist=artist, artworks=artworks, likes_total=likes_total
+    )
+
+
+# ==================== Обучение ====================
+@app.route("/learn")
+def learn():
+    db = get_db()
+    rows = db.execute("""
+        SELECT m.id, m.user_id, m.title, m.description, m.image, m.link,
+               m.created_at, u.name AS author_name
+        FROM materials m JOIN users u ON u.id = m.user_id
+        ORDER BY m.created_at DESC
+    """).fetchall()
+    materials = [dict(r) for r in rows]
+    return render_template("learn.html", materials=materials)
+
+
+@app.route("/learn/add", methods=["POST"])
+@admin_required
+def learn_add():
+    title       = (request.form.get("title") or "").strip()[:120]
+    description = (request.form.get("description") or "").strip()[:2000]
+    image       = (request.form.get("image") or "").strip()
+    link        = (request.form.get("link") or "").strip()
+
+    if not title:
+        flash("Название материала обязательно.")
+        return redirect(url_for("learn"))
+
+    file = request.files.get("file")
+    if file and file.filename and _allowed(file.filename):
+        ext   = file.filename.rsplit(".", 1)[1].lower()
+        fname = f"mat_{uuid.uuid4().hex}.{ext}"
+        file.save(os.path.join(UPLOAD_DIR, secure_filename(fname)))
+        image = url_for("static", filename=f"uploads/{fname}")
+
+    db = get_db()
+    db.execute(
+        "INSERT INTO materials (user_id, title, description, image, link, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (session["user_id"], title, description, image, link,
+         datetime.utcnow().isoformat())
+    )
+    db.commit()
+    flash("Материал добавлен.")
+    return redirect(url_for("learn"))
+
+
+@app.route("/learn/<int:material_id>/delete", methods=["POST"])
+@admin_required
+def learn_delete(material_id):
+    db = get_db()
+    db.execute("DELETE FROM materials WHERE id=?", (material_id,))
+    db.commit()
+    return jsonify({"ok": True})
+
+
+# ==================== Админ ====================
+@app.route("/admin/user/<int:user_id>/clear-avatar", methods=["POST"])
+@admin_required
+def admin_clear_avatar(user_id):
+    db = get_db()
+    db.execute("UPDATE users SET avatar_url='' WHERE id=?", (user_id,))
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/admin/user/<int:user_id>/clear-banner", methods=["POST"])
+@admin_required
+def admin_clear_banner(user_id):
+    db = get_db()
+    db.execute("UPDATE users SET banner_url='' WHERE id=?", (user_id,))
+    db.commit()
+    return jsonify({"ok": True})
+
+
+# ==================== Bootstrap ====================
+init_db()
+
+
+def _bootstrap_admin():
+    email    = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    password = os.environ.get("ADMIN_PASSWORD", "").strip()
+    if not email or not password:
+        return
+    db = sqlite3.connect(DB_PATH)
+    db.row_factory = sqlite3.Row
+    row = db.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
+    if row:
+        db.execute(
+            "UPDATE users SET role='admin', verified=1, password_hash=? "
+            "WHERE id=?",
+            (generate_password_hash(password), row["id"])
+        )
+    else:
+        db.execute(
+            "INSERT INTO users (name, email, password_hash, role, verified, "
+            "created_at) VALUES (?, ?, ?, 'admin', 1, ?)",
+            ("Администратор", email, generate_password_hash(password),
+             datetime.utcnow().isoformat())
+        )
+    db.commit()
+    db.close()
+
+
+_bootstrap_admin()
+
+
+if __name__ == "__main__":
+    app.run(debug=True)

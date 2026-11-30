@@ -1,0 +1,466 @@
+(() => {
+  'use strict';
+
+  const cfg     = window.ARTSPACE || {};
+  const root    = document.documentElement;
+  const toastEl = document.getElementById('toast');
+  let toastTimer;
+
+  /* ================= Утилиты ================= */
+  function toast(msg, type = 'info') {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.toggle('toast-error', type === 'error');
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+      '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+    }[c]));
+  }
+
+  function hueOf(name) {
+    return [...String(name || 'x')]
+      .reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360;
+  }
+
+  function initialOf(name) {
+    return (String(name || '?').trim().charAt(0) || '?').toUpperCase();
+  }
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, {
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(opts.headers || {})
+      },
+      ...opts
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* not JSON */ }
+    if (!res.ok) {
+      const err = new Error((data && data.error) || `HTTP ${res.status}`);
+      err.status = res.status;
+      err.data   = data;
+      throw err;
+    }
+    return data;
+  }
+
+  const isAuthError = err => err && (err.status === 401 || err.status === 403);
+    /* ================= Flash через sessionStorage ================= */
+  function setFlash(msg) {
+    try { sessionStorage.setItem('artspace-flash', msg); } catch (e) {}
+  }
+
+  function consumeFlash() {
+    try {
+      const msg = sessionStorage.getItem('artspace-flash');
+      if (msg) {
+        sessionStorage.removeItem('artspace-flash');
+        toast(msg);
+      }
+    } catch (e) {}
+  }
+  consumeFlash();
+  /* ================= Тема ================= */
+  const THEME_KEY = 'artspace-theme';
+
+  function applyTheme(theme) {
+    root.setAttribute('data-theme', theme);
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+  }
+
+  if (!root.getAttribute('data-theme')) {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      applyTheme(saved || (prefersDark ? 'dark' : 'light'));
+    } catch (e) {}
+  }
+
+  const themeToggle = document.getElementById('themeToggle');
+  if (themeToggle) {
+    themeToggle.addEventListener('click', () => {
+      const current = root.getAttribute('data-theme') || 'light';
+      applyTheme(current === 'dark' ? 'light' : 'dark');
+    });
+  }
+
+  try {
+    if (!localStorage.getItem(THEME_KEY)) {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onChange = e => applyTheme(e.matches ? 'dark' : 'light');
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+  } catch (e) {}
+
+  /* ================= Лайки ================= */
+  document.querySelectorAll('[data-action="like"]').forEach(btn => {
+    const card = btn.closest('[data-id]');
+    if (!card) return;
+    const id      = card.dataset.id;
+    const countEl = btn.querySelector('[data-role="likes"]');
+    let liked     = btn.classList.contains('active');
+    let busy      = false;
+
+    btn.addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+
+      const prev = parseInt(countEl.textContent, 10) || 0;
+      liked = !liked;
+
+      countEl.textContent = Math.max(0, prev + (liked ? 1 : -1));
+      btn.classList.toggle('active', liked);
+      btn.classList.remove('pop');
+      void btn.offsetWidth;
+      if (liked) btn.classList.add('pop');
+
+      try {
+        const data = await api(`/like/${id}`, {
+          method: 'POST',
+          body: JSON.stringify({ liked })
+        });
+        if (typeof data.likes === 'number') countEl.textContent = data.likes;
+        if (data.liked !== undefined) {
+          liked = !!data.liked;
+          btn.classList.toggle('active', liked);
+        }
+      } catch (err) {
+        liked = !liked;
+        countEl.textContent = prev;
+        btn.classList.toggle('active', liked);
+        toast(isAuthError(err)
+          ? 'Войдите, чтобы поставить лайк'
+          : 'Не удалось сохранить лайк', 'error');
+      } finally {
+        busy = false;
+      }
+    });
+  });
+
+  /* ================= Комментарии ================= */
+  document.querySelectorAll('[data-action="comment"]').forEach(form => {
+    const card = form.closest('[data-id]');
+    if (!card) return;
+    const id      = card.dataset.id;
+    const input   = form.querySelector('.comment-input');
+    const list    = card.querySelector('[data-role="comments"]');
+    const counter = card.querySelector('[data-role="comment-count"]');
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text || input.disabled) return;
+
+      input.disabled = true;
+      try {
+        const data = await api(`/comment/${id}`, {
+          method: 'POST',
+          body: JSON.stringify({ text })
+        });
+        const c = data.comment;
+        if (!c) throw new Error('bad response');
+
+        const empty = list.querySelector('.no-comments');
+        if (empty) empty.remove();
+
+        const node = document.createElement('div');
+        node.className = 'comment';
+        node.dataset.commentId = c.id;
+        node.innerHTML = `
+          <div class="avatar sm" style="--h:${hueOf(c.author)}">${escapeHtml(initialOf(c.author))}</div>
+          <div class="comment-body">
+            <div class="comment-head">
+              <span class="comment-author">${escapeHtml(c.author)}</span>
+              <span class="comment-time">только что</span>
+            </div>
+            <div class="comment-text">${escapeHtml(c.text)}</div>
+          </div>`;
+        list.appendChild(node);
+        list.scrollTop = list.scrollHeight;
+
+        if (counter) counter.textContent =
+          (parseInt(counter.textContent, 10) || 0) + 1;
+        input.value = '';
+      } catch (err) {
+        toast(isAuthError(err)
+          ? 'Войдите, чтобы комментировать'
+          : 'Не удалось отправить комментарий', 'error');
+      } finally {
+        input.disabled = false;
+        input.focus();
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-action="focus-comment"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('[data-id]');
+      const input = card && card.querySelector('.comment-input');
+      if (input) input.focus();
+    });
+  });
+
+  /* ================= Удаление постов/комментариев/админ-кнопки ================= */
+  document.addEventListener('click', async e => {
+
+    /* ---------- Удаление работы ---------- */
+    const delPost = e.target.closest('[data-action="delete-post"]');
+    if (delPost) {
+      const card = delPost.closest('[data-id]');
+      if (!card) return;
+
+      const ok = await confirmDialog({
+        title:  'Удалить работу?',
+        text:   'Работа и все её комментарии исчезнут безвозвратно.',
+        okText: 'Удалить'
+      });
+      if (!ok) return;
+
+      try {
+        await api(`/delete/${card.dataset.id}`, { method: 'POST' });
+        card.remove();
+        toast('Работа удалена');
+      } catch (err) {
+        toast('Не удалось удалить работу', 'error');
+      }
+      return;
+    }
+
+    /* ---------- Удаление комментария ---------- */
+    const delC = e.target.closest('[data-action="delete-comment"]');
+    if (delC) {
+      const node = delC.closest('[data-comment-id]');
+      if (!node) return;
+
+      const ok = await confirmDialog({
+        title:  'Удалить комментарий?',
+        text:   'Действие нельзя отменить.',
+        okText: 'Удалить'
+      });
+      if (!ok) return;
+
+      try {
+        await api(`/comment/${node.dataset.commentId}/delete`, { method: 'POST' });
+        const card = node.closest('[data-id]');
+        node.remove();
+        if (card) {
+          const counter = card.querySelector('[data-role="comment-count"]');
+          if (counter) counter.textContent = Math.max(
+            0, (parseInt(counter.textContent, 10) || 0) - 1
+          );
+        }
+        toast('Комментарий удалён');
+      } catch (err) {
+        toast('Не удалось удалить комментарий', 'error');
+      }
+      return;
+    }
+
+    /* ---------- Админ: удаление аватара ---------- */
+    const adminAvatar = e.target.closest('[data-action="admin-clear-avatar"]');
+    if (adminAvatar) {
+      const userId = adminAvatar.dataset.userId;
+      if (!userId) return;
+
+      const ok = await confirmDialog({
+        title:  'Удалить аватар пользователя?',
+        text:   'Пользователь сможет загрузить новый в любой момент.',
+        okText: 'Удалить'
+      });
+      if (!ok) return;
+
+      try {
+        await api(`/admin/user/${userId}/clear-avatar`, { method: 'POST' });
+        const preview = document.querySelector('.profile-avatar');
+        if (preview) preview.innerHTML = '';
+        adminAvatar.remove();
+        toast('Аватар удалён');
+      } catch (err) {
+        toast('Не удалось удалить аватар', 'error');
+      }
+      return;
+    }
+
+    /* ---------- Админ: удаление баннера ---------- */
+    const adminBanner = e.target.closest('[data-action="admin-clear-banner"]');
+    if (adminBanner) {
+      const userId = adminBanner.dataset.userId;
+      if (!userId) return;
+
+      const ok = await confirmDialog({
+        title:  'Удалить баннер пользователя?',
+        text:   'Пользователь сможет загрузить новый в любой момент.',
+        okText: 'Удалить'
+      });
+      if (!ok) return;
+
+      try {
+        await api(`/admin/user/${userId}/clear-banner`, { method: 'POST' });
+        const banner = document.querySelector('.banner');
+        if (banner) banner.style.backgroundImage = '';
+        adminBanner.remove();
+        toast('Баннер удалён');
+      } catch (err) {
+        toast('Не удалось удалить баннер', 'error');
+      }
+    }
+        /* ---------- Удаление обучающего материала (админ) ---------- */
+    const delMat = e.target.closest('[data-action="delete-material"]');
+    if (delMat) {
+      const id = delMat.dataset.materialId;
+      if (!id) return;
+
+      const ok = await confirmDialog({
+        title:  'Удалить материал?',
+        text:   'Материал исчезнет со страницы «Обучение».',
+        okText: 'Удалить'
+      });
+      if (!ok) return;
+
+      try {
+        await api(`/learn/${id}/delete`, { method: 'POST' });
+        const card = delMat.closest('[data-material-id]');
+        if (card) card.remove();
+        toast('Материал удалён');
+      } catch (err) {
+        toast('Не удалось удалить материал', 'error');
+      }
+    }
+  });
+
+  /* ================= Профиль: аватар-файл ================= */
+  const avatarForm = document.getElementById('avatarForm');
+  if (avatarForm) {
+    avatarForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      const status = avatarForm.querySelector('[data-role="avatar-status"]');
+      if (status) status.textContent = 'Загрузка…';
+
+      try {
+        const fd  = new FormData(avatarForm);
+        const res = await fetch(avatarForm.action, { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || 'fail');
+
+        setFlash('Аватар обновлён');
+        window.location.reload();
+      } catch (err) {
+        if (status) status.textContent = 'Ошибка';
+        toast('Не удалось обновить аватар', 'error');
+      }
+    });
+  }
+
+  /* ================= Профиль: пресеты ================= */
+    document.querySelectorAll('[data-avatar-preset]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const url = btn.dataset.avatarPreset;
+      if (!url) return;
+      try {
+        await api('/profile/avatar', {
+          method: 'POST',
+          body: JSON.stringify({ url })
+        });
+        setFlash('Аватар обновлён');
+        window.location.reload();
+      } catch (err) {
+        toast('Не удалось обновить аватар', 'error');
+      }
+    });
+  });
+
+  /* ================= Профиль: баннер ================= */
+  const bannerForm = document.getElementById('bannerForm');
+  if (bannerForm) {
+    bannerForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        const fd  = new FormData(bannerForm);
+        const res = await fetch(bannerForm.action, { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || 'fail');
+
+        setFlash('Баннер обновлён');
+        window.location.reload();
+      } catch (err) {
+        toast('Не удалось обновить баннер', 'error');
+      }
+    });
+  }
+
+  /* ================= Модальное подтверждение ================= */
+  const confirmModal  = document.getElementById('confirmModal');
+  const confirmTitle  = document.getElementById('confirmTitle');
+  const confirmText   = document.getElementById('confirmText');
+  const confirmOkBtn  = document.getElementById('confirmOk');
+  let   confirmResolve = null;
+
+  function confirmDialog({ title = 'Подтверждение',
+                           text  = '',
+                           okText = 'Подтвердить' } = {}) {
+    return new Promise(resolve => {
+      // fallback, если разметки нет
+      if (!confirmModal) {
+        resolve(window.confirm(text || title));
+        return;
+      }
+      confirmTitle.textContent = title;
+      confirmText.textContent  = text;
+      confirmOkBtn.textContent = okText;
+      confirmModal.hidden      = false;
+      document.body.style.overflow = 'hidden';
+      confirmResolve = resolve;
+      setTimeout(() => confirmOkBtn.focus(), 60);
+    });
+  }
+
+  function closeConfirm(result) {
+    if (!confirmModal || confirmModal.hidden) return;
+    confirmModal.hidden = true;
+    document.body.style.overflow = '';
+    const r = confirmResolve;
+    confirmResolve = null;
+    if (r) r(result);
+  }
+
+  if (confirmModal) {
+    confirmModal.addEventListener('click', e => {
+      if (e.target.closest('[data-modal-close]')) closeConfirm(false);
+    });
+    confirmOkBtn.addEventListener('click', () => closeConfirm(true));
+
+    document.addEventListener('keydown', e => {
+      if (confirmModal.hidden) return;
+      if (e.key === 'Escape') { e.preventDefault(); closeConfirm(false); }
+      if (e.key === 'Enter')  { e.preventDefault(); closeConfirm(true);  }
+    });
+  }
+
+  /* ================= Выход (возврат на ленту) ================= */
+  document.querySelectorAll('[data-action="logout"]').forEach(el => {
+    el.addEventListener('click', async e => {
+      const href = el.getAttribute('href') || '/logout';
+
+      if (!el.dataset.confirm) {
+        if (el.tagName !== 'A') { e.preventDefault(); window.location.href = href; }
+        return;
+      }
+
+      e.preventDefault();
+      const ok = await confirmDialog({
+        title:  'Выйти из аккаунта?',
+        text:   'Вы всегда сможете войти снова под тем же email.',
+        okText: 'Выйти'
+      });
+      if (ok) window.location.href = href;
+    });
+  });
+})();

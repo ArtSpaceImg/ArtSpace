@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}{{ artist.name }} — ArtSpace{% endblock %}
+
+{% block content %}
+<section class="profile-hero">
+  <div class="banner"
+       {% if artist.banner_url %}style="background-image:url('{{ artist.banner_url }}')"{% endif %}>
+  </div>
+
+  <div class="profile-header">
+    <div class="profile-avatar avatar" style="--h: {{ artist.name|hue }}">
+      {% if artist.avatar_url %}
+        <img src="{{ artist.avatar_url }}" alt="{{ artist.name }}" class="avatar-img">
+      {% else %}
+        {{ artist.name|initial }}
+      {% endif %}
+    </div>
+
+    <div class="profile-meta">
+      <h1 class="profile-name">
+        {{ artist.name }}
+        {% if artist.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
+      </h1>
+      <div class="profile-stats">
+        <span>{{ artworks|length }} работ</span>
+        <span>·</span>
+        <span>{{ likes_total }} лайков</span>
+      </div>
+    </div>
+
+    {% if current_user.is_admin %}
+      <div class="admin-tools">
+        {% if artist.avatar_url %}
+          <button type="button" class="btn btn-ghost btn-sm"
+                  data-action="admin-clear-avatar"
+                  data-user-id="{{ artist.id }}">Удалить аватар</button>
+        {% endif %}
+        {% if artist.banner_url %}
+          <button type="button" class="btn btn-ghost btn-sm"
+                  data-action="admin-clear-banner"
+                  data-user-id="{{ artist.id }}">Удалить баннер</button>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="feed">
+  {% if not artworks %}
+    <div class="empty">
+      <h3>Пока нет работ</h3>
+      <p>Этот художник ещё ничего не опубликовал.</p>
+    </div>
+  {% endif %}
+  {% for art in artworks %}{% include "_card.html" %}{% endfor %}
+</section>
+{% endblock %}

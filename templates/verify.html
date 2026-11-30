@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Подтверждение — ArtSpace{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Введите код из письма</h1>
+  <p>Мы отправили шестизначный код на <strong>{{ email }}</strong>.</p>
+</section>
+
+{% with messages = get_flashed_messages() %}
+  {% if messages %}
+    <div class="flash">{{ messages|join(' ') }}</div>
+  {% endif %}
+{% endwith %}
+
+<form method="post" class="panel narrow" autocomplete="off">
+  <input type="hidden" name="email" value="{{ email }}">
+  <label class="field">
+    <span>Код подтверждения</span>
+    <input name="code" required maxlength="6" inputmode="numeric"
+           pattern="\d{6}" placeholder="000000">
+  </label>
+  {% if error %}<div class="flash">{{ error }}</div>{% endif %}
+  <button class="btn btn-primary" type="submit">Подтвердить</button>
+  <p class="hint">
+    Не пришёл код? Проверьте консоль сервера (в dev-режиме код печатается в терминал).
+  </p>
+</form>
+{% endblock %}

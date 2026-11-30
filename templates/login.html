@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Вход — ArtSpace{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Вход</h1>
+  <p>Войдите, чтобы лайкать, комментировать и загружать работы.</p>
+</section>
+
+<form method="post" class="panel narrow" autocomplete="off">
+  <label class="field">
+    <span>Email</span>
+    <input type="email" name="email" required>
+  </label>
+  <label class="field">
+    <span>Пароль</span>
+    <input type="password" name="password" required>
+  </label>
+  {% if error %}<div class="flash">{{ error }}</div>{% endif %}
+  <button class="btn btn-primary" type="submit">Войти</button>
+  <p class="hint">
+    Нет аккаунта? <a href="{{ url_for('register') }}">Зарегистрироваться</a>
+  </p>
+</form>
+{% endblock %}

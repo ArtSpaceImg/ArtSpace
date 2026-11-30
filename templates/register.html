@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Регистрация — ArtSpace{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Регистрация</h1>
+  <p>После ввода данных мы отправим код подтверждения на ваш email.</p>
+</section>
+
+<form method="post" class="panel narrow" autocomplete="off">
+  <label class="field">
+    <span>Имя</span>
+    <input name="name" required maxlength="40" placeholder="Ваше имя или псевдоним">
+  </label>
+  <label class="field">
+    <span>Email</span>
+    <input type="email" name="email" required placeholder="you@example.com">
+  </label>
+  <label class="field">
+    <span>Пароль (не менее 8 символов)</span>
+    <input type="password" name="password" minlength="8" required>
+  </label>
+  {% if error %}<div class="flash">{{ error }}</div>{% endif %}
+  <button class="btn btn-primary" type="submit">Зарегистрироваться</button>
+  <p class="hint">Уже есть аккаунт? <a href="{{ url_for('login') }}">Войти</a></p>
+</form>
+{% endblock %}
