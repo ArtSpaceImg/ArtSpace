@@ -4,6 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}ArtSpace — сообщество художников{% endblock %}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo.png') }}">
 
     <script>
         (function () {
@@ -113,6 +116,7 @@
             <button class="lb-btn lb-prev" data-lb-prev type="button" title="Предыдущая (←)">‹</button>
             <img class="lb-image" id="lbImage" alt="">
             <button class="lb-btn lb-next" data-lb-next type="button" title="Следующая (→)">›</button>
+            <div class="lb-thumbs" id="lbThumbs" hidden></div>
         </div>
 
         <aside class="lb-panel">
@@ -127,6 +131,7 @@
             </div>
 
             <h2 class="lb-title" id="lbTitle"></h2>
+            <p class="lb-desc" id="lbDesc" hidden></p>
             <div class="tags" id="lbTags"></div>
 
             <div class="lb-actions">

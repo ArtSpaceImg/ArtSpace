@@ -506,11 +506,12 @@
   const lightbox = document.getElementById('lightbox');
   if (lightbox) {
     const lbImage        = document.getElementById('lbImage');
+    const lbThumbs       = document.getElementById('lbThumbs');
     const lbAuthorAvatar = document.getElementById('lbAuthorAvatar');
     const lbAuthorName   = document.getElementById('lbAuthorName');
-    const lbAuthorLink   = document.getElementById('lbAuthorLink');
     const lbMeta         = document.getElementById('lbMeta');
     const lbTitle        = document.getElementById('lbTitle');
+    const lbDesc = document.getElementById('lbDesc');
     const lbTags         = document.getElementById('lbTags');
     const lbLike         = document.getElementById('lbLike');
     const lbLikeCount    = document.getElementById('lbLikeCount');
@@ -522,12 +523,12 @@
     const lbPrev         = lightbox.querySelector('[data-lb-prev]');
     const lbNext         = lightbox.querySelector('[data-lb-next]');
 
-    let currentArtwork = null;
-    let currentList    = [];
-    let currentIndex   = -1;
-    const cache        = {};
+    let currentList       = [];   // id работ в текущей странице
+    let currentArtworkIdx = 0;    // индекс поста
+    let currentImageIdx   = 0;    // индекс изображения внутри поста
+    let currentArtwork    = null;
+    const cache           = {};
 
-    /* -------- Утилита «N назад» -------- */
     function humanizeISO(iso) {
       if (!iso) return '';
       try {
@@ -568,17 +569,43 @@
       });
     }
 
-    function renderArtwork(art) {
-      currentArtwork = art;
-      if (lbAuthorLink) {
-        lbAuthorLink.href = `/artist/${art.author_id}`;
-        lbAuthorLink.title = `Открыть профиль: ${art.author_name}`;
+    function renderThumbs(art, activeIdx) {
+      const images = art.images && art.images.length
+        ? art.images : [art.image];
+      if (images.length < 2) {
+        lbThumbs.hidden = true;
+        lbThumbs.innerHTML = '';
+        return;
       }
+      lbThumbs.hidden = false;
+      lbThumbs.innerHTML = '';
+      images.forEach((url, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'lb-thumb' + (i === activeIdx ? ' active' : '');
+        btn.innerHTML = `<img src="${escapeHtml(url)}" alt="">`;
+        btn.addEventListener('click', () => showSlide(currentArtworkIdx, i));
+        lbThumbs.appendChild(btn);
+      });
+      // Прокрутить активную в зону видимости
+      const act = lbThumbs.querySelector('.lb-thumb.active');
+      if (act) act.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+
+    function renderArtwork(art, imageIdx) {
+      currentArtwork = art;
+      const images = art.images && art.images.length
+        ? art.images : [art.image];
+      const safeIdx = Math.max(0, Math.min(imageIdx, images.length - 1));
+      const mainUrl = images[safeIdx];
+
       lbImage.classList.remove('loaded');
       lbImage.onload = () => lbImage.classList.add('loaded');
-      lbImage.src = art.image;
+      lbImage.src = mainUrl;
       lbImage.alt = art.title;
       if (lbImage.complete) lbImage.classList.add('loaded');
+
+      renderThumbs(art, safeIdx);
 
       lbAuthorName.textContent = art.author_name;
       lbAuthorAvatar.style.setProperty('--h', hueOf(art.author_name));
@@ -589,6 +616,12 @@
       lbMeta.textContent  = humanizeISO(art.created_at);
       lbTitle.textContent = art.title;
 
+      if (lbDesc) {
+        const desc = (art.description || '').trim();
+        lbDesc.textContent = desc;
+        lbDesc.hidden = !desc;
+      }
+
       lbTags.innerHTML = '';
       (art.tags || []).forEach(t => {
         const s = document.createElement('span');
@@ -597,7 +630,7 @@
         lbTags.appendChild(s);
       });
 
-      lbLikeCount.textContent    = art.likes;
+      lbLikeCount.textContent = art.likes;
       lbLike.classList.toggle('active', !!art.liked_by_me);
       lbCommentCount.textContent = art.comments.length;
 
@@ -605,16 +638,56 @@
     }
 
     async function loadArtwork(id) {
+      if (cache[id]) return cache[id];
+      const data = await api(`/artwork/${id}`);
+      cache[id] = data.artwork;
+      return cache[id];
+    }
+
+    async function showSlide(artworkIdx, imageIdx) {
+      if (!currentList.length) return;
+      artworkIdx = ((artworkIdx % currentList.length) + currentList.length)
+                   % currentList.length;
+      const id = currentList[artworkIdx];
       try {
-        let art = cache[id];
-        if (!art) {
-          const data = await api(`/artwork/${id}`);
-          art = data.artwork;
-          cache[id] = art;
-        }
-        renderArtwork(art);
+        const art = await loadArtwork(id);
+        const images = art.images && art.images.length
+          ? art.images : [art.image];
+        imageIdx = Math.max(0, Math.min(imageIdx, images.length - 1));
+        currentArtworkIdx = artworkIdx;
+        currentImageIdx   = imageIdx;
+        renderArtwork(art, imageIdx);
       } catch (err) {
         toast('Не удалось загрузить работу', 'error');
+      }
+    }
+
+    async function nextSlide() {
+      if (!currentArtwork) return;
+      const images = currentArtwork.images && currentArtwork.images.length
+        ? currentArtwork.images : [currentArtwork.image];
+      if (currentImageIdx < images.length - 1) {
+        await showSlide(currentArtworkIdx, currentImageIdx + 1);
+      } else {
+        await showSlide(currentArtworkIdx + 1, 0);
+      }
+    }
+
+    async function prevSlide() {
+      if (!currentArtwork) return;
+      if (currentImageIdx > 0) {
+        await showSlide(currentArtworkIdx, currentImageIdx - 1);
+      } else {
+        const prevIdx = (currentArtworkIdx - 1 + currentList.length)
+                        % currentList.length;
+        try {
+          const prevArt = await loadArtwork(currentList[prevIdx]);
+          const prevImages = prevArt.images && prevArt.images.length
+            ? prevArt.images : [prevArt.image];
+          await showSlide(prevIdx, prevImages.length - 1);
+        } catch (err) {
+          toast('Не удалось загрузить работу', 'error');
+        }
       }
     }
 
@@ -624,13 +697,24 @@
         .filter(Boolean);
     }
 
-    async function openArtwork(id) {
-      currentList  = collectIds();
-      currentIndex = currentList.indexOf(id);
+        async function openArtwork(artworkId, startImageIdx) {
+      currentList = collectIds();
+      const idx = currentList.indexOf(artworkId);
+
+      if (idx >= 0) {
+        currentArtworkIdx = idx;
+      } else {
+        // Работа не в текущей ленте — добавляем её в начало списка,
+        // чтобы навигация стрелками могла по ней ходить
+        currentList = [artworkId, ...currentList];
+        currentArtworkIdx = 0;
+      }
+
+      currentImageIdx = startImageIdx || 0;
       lightbox.hidden = false;
       lightbox.setAttribute('aria-hidden', 'false');
       document.body.style.overflow = 'hidden';
-      await loadArtwork(id);
+      await showSlide(currentArtworkIdx, currentImageIdx);
     }
 
     function closeLightbox() {
@@ -639,46 +723,43 @@
       document.body.style.overflow = '';
       currentArtwork = null;
       currentList    = [];
-      currentIndex   = -1;
+      currentArtworkIdx = 0;
+      currentImageIdx   = 0;
     }
 
-    function navigate(dir) {
-      if (currentList.length < 2) return;
-      currentIndex = (currentIndex + dir + currentList.length)
-                     % currentList.length;
-      loadArtwork(currentList[currentIndex]);
-    }
-
-    /* -------- Клик по картинке любой карточки -------- */
+    /* ---- Клик по любому изображению карточки ---- */
     document.querySelectorAll('[data-id]').forEach(card => {
-      const img = card.querySelector('.art-img');
-      if (!img) return;
-      img.addEventListener('click', e => {
-        e.preventDefault();
-        openArtwork(parseInt(card.dataset.id, 10));
+      const artworkId = parseInt(card.dataset.id, 10);
+      card.querySelectorAll('.art-img').forEach(img => {
+        img.addEventListener('click', e => {
+          e.preventDefault();
+          const idx = parseInt(img.dataset.index || '0', 10);
+          openArtwork(artworkId, idx);
+        });
       });
     });
 
-    /* -------- Управление -------- */
+    /* ---- Закрытие ---- */
     lightbox.addEventListener('click', e => {
       if (e.target.closest('[data-lb-close]')) closeLightbox();
     });
-    if (lbPrev) lbPrev.addEventListener('click', () => navigate(-1));
-    if (lbNext) lbNext.addEventListener('click', () => navigate(1));
+
+    if (lbPrev) lbPrev.addEventListener('click', () => prevSlide());
+    if (lbNext) lbNext.addEventListener('click', () => nextSlide());
 
     document.addEventListener('keydown', e => {
       if (lightbox.hidden) return;
-      if (e.key === 'Escape')     { e.preventDefault(); closeLightbox(); }
-      else if (e.key === 'ArrowLeft')  { e.preventDefault(); navigate(-1); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); navigate(1); }
+      if (e.key === 'Escape')          { e.preventDefault(); closeLightbox(); }
+      else if (e.key === 'ArrowLeft')  { e.preventDefault(); prevSlide(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); nextSlide(); }
     });
 
-    /* -------- Лайк в лайтбоксе -------- */
+    /* ---- Лайк ---- */
     if (lbLike) {
       lbLike.addEventListener('click', async () => {
         if (!currentArtwork) return;
-        const art   = currentArtwork;
-        const prev  = parseInt(lbLikeCount.textContent, 10) || 0;
+        const art  = currentArtwork;
+        const prev = parseInt(lbLikeCount.textContent, 10) || 0;
         const newLiked = !art.liked_by_me;
 
         art.liked_by_me = newLiked;
@@ -720,14 +801,12 @@
       });
     }
 
-    /* -------- Фокус на вводе -------- */
     if (lbCommentFocus) {
       lbCommentFocus.addEventListener('click', () => {
         if (lbCommentInput) lbCommentInput.focus();
       });
     }
 
-    /* -------- Отправка комментария -------- */
     if (lbCommentForm) {
       lbCommentForm.addEventListener('submit', async e => {
         e.preventDefault();
@@ -769,5 +848,22 @@
         }
       });
     }
+        /* ---- Авто-открытие из email-ссылки (?open=<id>) ---- */
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const openId = parseInt(params.get('open') || '0', 10);
+      if (openId > 0) {
+        // Даём DOM и обработчикам инициализироваться
+        setTimeout(() => openArtwork(openId, 0), 200);
+        // Убираем параметр из адресной строки без перезагрузки
+        if (window.history && window.history.replaceState) {
+          const clean = window.location.pathname
+                        + (params.get('sort')
+                            ? '?sort=' + params.get('sort')
+                            : '');
+          window.history.replaceState({}, '', clean || '/');
+        }
+      }
+    } catch (e) { /* в очень старых браузерах URLSearchParams нет — ок */ }
   }
 })();

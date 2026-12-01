@@ -219,10 +219,30 @@ img{ max-width:100%; display:block; }
 .card:hover{ border-color:var(--border-strong); box-shadow:var(--shadow-md);
              transform:translateY(-2px); }
 
-.art-wrap{ position:relative; overflow:hidden; background:var(--bg-soft-2); }
-.art-img{ width:100%; aspect-ratio:4/3; object-fit:cover;
-          transition:transform .5s ease; }
+.art-wrap{
+  position:relative; overflow:hidden; background:var(--bg-soft-2);
+  aspect-ratio:4/3;
+}
+.art-wrap .art-img{
+  width:100%; height:100%; object-fit:cover;
+  display:block;
+  transition:transform .5s ease;
+  cursor:zoom-in;
+}
 .card:hover .art-img{ transform:scale(1.03); }
+
+/* Сетки для 2–4 изображений */
+.art-wrap.art-grid{ display:grid; gap:2px; }
+.art-wrap.grid-2{ grid-template-columns:1fr 1fr; }
+.art-wrap.grid-3{
+  grid-template-columns:2fr 1fr;
+  grid-template-rows:1fr 1fr;
+}
+.art-wrap.grid-3 .art-img:first-child{ grid-row:1 / 3; }
+.art-wrap.grid-4{
+  grid-template-columns:1fr 1fr;
+  grid-template-rows:1fr 1fr;
+}
 
 .card-body{ padding:16px; display:flex; flex-direction:column; gap:11px; }
 
@@ -1183,4 +1203,191 @@ img{ max-width:100%; display:block; }
 /* На всякий случай: если в теме остались глобальные стили для a */
 .lb-author-link *{
   text-decoration:none;
+}
+
+/* =========================================================
+   Лайтбокс: полоса миниатюр
+   ========================================================= */
+.lb-thumbs{
+  position:absolute;
+  bottom:12px;
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  gap:6px;
+  padding:6px;
+  background:rgba(20,22,28,.55);
+  border-radius:10px;
+  max-width:calc(100% - 100px);
+  overflow-x:auto;
+  z-index:3;
+  scrollbar-width:none;
+}
+.lb-thumbs::-webkit-scrollbar{ display:none; }
+.lb-thumbs[hidden]{ display:none; }
+
+.lb-thumb{
+  width:48px; height:48px;
+  border-radius:6px;
+  overflow:hidden;
+  padding:0;
+  background:none;
+  border:2px solid transparent;
+  cursor:pointer;
+  flex:none;
+  transition:border-color .15s, transform .15s;
+}
+.lb-thumb img{
+  width:100%; height:100%; object-fit:cover; display:block;
+}
+.lb-thumb:hover{ transform:scale(1.06); }
+.lb-thumb.active{ border-color:var(--accent); }
+
+/* Сетка превью в форме загрузки */
+.preview.preview-grid{
+  display:grid;
+  grid-template-columns:repeat(2, 1fr);
+  gap:8px;
+}
+.preview.preview-grid:empty{ display:none; }
+.preview.preview-grid img{
+  width:100%;
+  aspect-ratio:4/3;
+  object-fit:cover;
+  border-radius:10px;
+  border:1px solid var(--border);
+}
+
+@media (max-width: 640px){
+  .lb-thumb{ width:40px; height:40px; }
+  .lb-thumbs{ bottom:8px; max-width:calc(100% - 60px); }
+}
+
+/* =========================================================
+   Био профиля — акцентная «цитата»
+   ========================================================= */
+.profile-bio-card{
+  position:relative;
+  margin:0 0 24px;
+  padding:18px 22px 20px 24px;
+  background:linear-gradient(
+    135deg,
+    var(--accent-soft) 0%,
+    var(--bg-card) 65%
+  );
+  border:1px solid var(--border);
+  border-left:4px solid var(--accent);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow-sm);
+  animation:rise .25s ease both;
+}
+
+/* Декоративная кавычка справа сверху */
+.profile-bio-card::after{
+  content:'”';
+  position:absolute;
+  top:6px;
+  right:18px;
+  font-family:Georgia, "Times New Roman", serif;
+  font-size:64px;
+  line-height:1;
+  color:var(--accent);
+  opacity:.12;
+  pointer-events:none;
+  user-select:none;
+}
+
+.profile-bio-label{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  font-size:10.5px;
+  font-weight:800;
+  letter-spacing:1.4px;
+  text-transform:uppercase;
+  color:var(--accent);
+  margin-bottom:8px;
+}
+.profile-bio-label::before{
+  content:'';
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:var(--accent);
+  flex:none;
+  box-shadow:0 0 0 3px var(--accent-soft);
+}
+
+.profile-bio{
+  margin:0;
+  font-size:14.5px;
+  line-height:1.65;
+  color:var(--text);
+  white-space:pre-wrap;
+  word-wrap:break-word;
+  overflow-wrap:anywhere;
+  max-width:100%;
+}
+
+/* Тёмная тема — чуть ярче градиент и подсветка */
+[data-theme="dark"] .profile-bio-card{
+  background:linear-gradient(
+    135deg,
+    var(--accent-soft) 0%,
+    var(--bg-card) 60%
+  );
+}
+[data-theme="dark"] .profile-bio-card::after{
+  opacity:.18;
+}
+
+/* Мобильный */
+@media (max-width: 640px){
+  .profile-bio-card{
+    padding:14px 16px 16px 18px;
+    margin-bottom:20px;
+  }
+  .profile-bio-card::after{
+    font-size:48px;
+    right:12px;
+  }
+  .profile-bio{
+    font-size:14px;
+  }
+}
+/* =========================================================
+   Описание на карточке (2 строки)
+   ========================================================= */
+.art-desc{
+  margin:0;
+  font-size:13.5px;
+  line-height:1.5;
+  color:var(--text-soft);
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+  word-wrap:break-word;
+  overflow-wrap:anywhere;
+}
+
+/* =========================================================
+   Описание в лайтбоксе
+   ========================================================= */
+.lb-desc{
+  margin:0;
+  font-size:13.5px;
+  line-height:1.6;
+  color:var(--text-soft);
+  white-space:pre-wrap;
+  word-wrap:break-word;
+  overflow-wrap:anywhere;
+  max-height:180px;
+  overflow-y:auto;
+  padding-right:4px;
+}
+.lb-desc[hidden]{ display:none; }
+.lb-desc::-webkit-scrollbar{ width:6px; }
+.lb-desc::-webkit-scrollbar-thumb{
+  background:var(--scroll-thumb); border-radius:99px;
 }

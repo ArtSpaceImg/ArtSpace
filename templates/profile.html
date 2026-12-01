@@ -41,10 +41,18 @@
             </div>
         </div>
 
+
         <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm"
            data-action="logout" data-confirm="1">Выйти</a>
     </div>
 </section>
+
+{% if current_user.bio %}
+  <div class="profile-bio-card">
+    <div class="profile-bio-label">О себе</div>
+    <p class="profile-bio">{{ current_user.bio }}</p>
+  </div>
+{% endif %}
 
 <div class="profile-layout">
     <!-- ============== ЛЕВАЯ КОЛОНКА: НАСТРОЙКИ ============== -->
@@ -56,6 +64,11 @@
                 <label class="field">
                     <span>Имя</span>
                     <input name="name" required maxlength="40" value="{{ current_user.name }}">
+                </label>
+                <label class="field">
+                    <span>О себе</span>
+                    <textarea name="bio" maxlength="500" rows="3"
+                              placeholder="Расскажите о себе, стиле, вдохновении…">{{ current_user.bio }}</textarea>
                 </label>
                 <label class="field">
                     <span>Email</span>

@@ -4,6 +4,8 @@ import sqlite3
 import uuid
 import secrets
 import random
+import threading
+
 from datetime import datetime, timedelta
 from functools import wraps
 from urllib.parse import quote
@@ -43,6 +45,8 @@ SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0") == "1"
 SMTP_USER = os.environ.get("SMTP_USER", "").strip()
 SMTP_PASS = os.environ.get("SMTP_PASS", "").strip()
 SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER or "noreply@artspace.local")
+
+PUBLIC_URL   = os.environ.get("PUBLIC_URL", "").rstrip("/")
 
 if SMTP_HOST and not SMTP_USER:
     print("[warn] SMTP_HOST задан, но SMTP_USER пуст — письма не будут отправляться")
@@ -92,6 +96,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash       TEXT NOT NULL,
     avatar_url          TEXT NOT NULL DEFAULT '',
     banner_url          TEXT NOT NULL DEFAULT '',
+    bio                 TEXT NOT NULL DEFAULT '',
     role                TEXT NOT NULL DEFAULT 'user',
     verified            INTEGER NOT NULL DEFAULT 0,
     verify_code         TEXT NOT NULL DEFAULT '',
@@ -105,9 +110,20 @@ CREATE TABLE IF NOT EXISTS artworks (
     title      TEXT NOT NULL,
     tags       TEXT NOT NULL DEFAULT '',
     image      TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS artwork_images (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    artwork_id INTEGER NOT NULL,
+    url        TEXT NOT NULL,
+    position   INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (artwork_id) REFERENCES artworks(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_artwork_images_art ON artwork_images(artwork_id);
 
 CREATE TABLE IF NOT EXISTS comments (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -182,6 +198,13 @@ def _schema_is_current(db) -> bool:
     return True
 
 
+def _add_column_if_missing(db, table: str, column: str, decl: str):
+    cols = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+    if column not in cols:
+        db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        db.commit()
+
+
 def init_db():
     # Если файл БД существует, но схема старая — удаляем и создаём заново.
     if os.path.exists(DB_PATH):
@@ -197,6 +220,17 @@ def init_db():
 
     db = sqlite3.connect(DB_PATH)
     db.executescript(SCHEMA)
+    _add_column_if_missing(db, "users",    "bio",         "TEXT NOT NULL DEFAULT ''")
+    _add_column_if_missing(db, "artworks", "description", "TEXT NOT NULL DEFAULT ''")
+    # Backfill: у старых работ ещё нет записей в artwork_images
+    db.execute("""
+        INSERT INTO artwork_images (artwork_id, url, position)
+        SELECT a.id, a.image, 0 FROM artworks a
+        WHERE NOT EXISTS (
+            SELECT 1 FROM artwork_images ai WHERE ai.artwork_id = a.id
+        )
+    """)
+    db.commit()
     db.commit()
 
     if db.execute("SELECT COUNT(*) AS c FROM users").fetchone() == 0:
@@ -207,47 +241,66 @@ def init_db():
 def _seed(db):
     now = datetime.utcnow()
     demo = [
-        ("Алиса Ветрова", "alice@artspace.local", "password123"),
-        ("Марк Дюбов", "mark@artspace.local", "password123"),
-        ("Ирина Соколова", "irina@artspace.local", "password123"),
-        ("Дан Ким", "dan@artspace.local", "password123"),
-        ("Лена Райт", "lena@artspace.local", "password123"),
-        ("Олег Тень", "oleg@artspace.local", "password123"),
+        ("Алиса Ветрова",  "alice@artspace.local", "password123",
+         "Цифровая художница. Люблю неон, городские огни и киберпанк."),
+        ("Марк Дюбов",     "mark@artspace.local",  "password123",
+         "Акварельные пейзажи и тихие лесные сцены."),
+        ("Ирина Соколова", "irina@artspace.local", "password123",
+         "Портреты маслом. Ищу характер в каждом лице."),
+        ("Дан Ким",        "dan@artspace.local",   "password123",
+         "Иллюстратор, работаю с фэнтези и морскими сюжетами."),
+        ("Лена Райт",      "lena@artspace.local",  "password123",
+         "Минимализм, геометрия, абстракция."),
+        ("Олег Тень",      "oleg@artspace.local",  "password123",
+         "Космическая фантастика, существа и миры за пределами."),
     ]
 
     db.execute(
-        "INSERT INTO users (name, email, password_hash, role, verified, created_at) "
-        "VALUES (?, ?, ?, 'admin', 1, ?)",
+        "INSERT INTO users (name, email, password_hash, role, verified, bio, created_at) "
+        "VALUES (?, ?, ?, 'admin', 1, ?, ?)",
         ("Администратор", "admin@artspace.local",
-         generate_password_hash("admin123"), now.isoformat())
+         generate_password_hash("admin123"),
+         "Куратор сообщества ArtSpace.", now.isoformat())
     )
 
     user_ids = []
-    for name, email, pwd in demo:
+    for name, email, pwd, bio in demo:
         cur = db.execute(
-            "INSERT INTO users (name, email, password_hash, verified, created_at) "
-            "VALUES (?, ?, ?, 1, ?)",
-            (name, email, generate_password_hash(pwd), now.isoformat())
+            "INSERT INTO users (name, email, password_hash, verified, bio, created_at) "
+            "VALUES (?, ?, ?, 1, ?, ?)",
+            (name, email, generate_password_hash(pwd), bio, now.isoformat())
         )
         user_ids.append(cur.lastrowid)
 
     demos = [
-        (0, "Неоновый город", "digital, неон, город", 2),
-        (1, "Тихий лес", "акварель, природа", 7),
-        (2, "Портрет №4", "портрет, масло", 14),
-        (3, "Сны о море", "иллюстрация, море", 26),
-        (4, "Геометрия утра", "абстракция, минимализм", 40),
-        (5, "Космический кит", "фэнтези, космос", 61),
+        (0, "Неоновый город", "digital, неон, город", 2,
+         "Ночной мегаполис в отражениях дождя. Смешение традиционной живописи и цифровых техник."),
+        (1, "Тихий лес",       "акварель, природа",    7,
+         "Утро в лесу, когда туман ещё не рассеялся. Акварель по-мокрому."),
+        (2, "Портрет №4",      "портрет, масло",      14,
+         "Эксперимент с освещением и текстурой кожи. Три сеанса позирования."),
+        (3, "Сны о море",      "иллюстрация, море",   26,
+         "Серия иллюстраций о путешествии во сне."),
+        (4, "Геометрия утра",  "абстракция, минимализм", 40,
+         "Формы и линии, навеянные утренним светом."),
+        (5, "Космический кит", "фэнтези, космос",     61,
+         "Гигантский кит, плывущий сквозь туманность. Смешанная техника."),
     ]
     art_ids = []
-    for i, (u, title, tags, hours) in enumerate(demos):
-        created = (now - timedelta(hours=hours)).isoformat()
+    for i, (u, title, tags, hours, description) in enumerate(demos):
+        created   = (now - timedelta(hours=hours)).isoformat()
+        image_url = _make_art(i)
         cur = db.execute(
-            "INSERT INTO artworks (user_id, title, tags, image, created_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (user_ids[u], title, tags, _make_art(i), created)
+            "INSERT INTO artworks (user_id, title, tags, image, description, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (user_ids[u], title, tags, image_url, description, created)
         )
-        art_ids.append(cur.lastrowid)
+        art_id = cur.lastrowid
+        db.execute(
+            "INSERT INTO artwork_images (artwork_id, url, position) "
+            "VALUES (?, ?, 0)", (art_id, image_url)
+        )
+        art_ids.append(art_id)
 
     for _ in range(30):
         try:
@@ -301,6 +354,7 @@ class AnonymousUser:
     email = ""
     avatar_url = ""
     banner_url = ""
+    bio = ""
     role = "guest"
     is_authenticated = False
     is_admin = False
@@ -313,6 +367,7 @@ class AuthUser:
         self.email = row["email"]
         self.avatar_url = row["avatar_url"] or ""
         self.banner_url = row["banner_url"] or ""
+        self.bio = row["bio"] or ""
         self.role = row["role"]
         self.is_authenticated = True
 
@@ -327,7 +382,7 @@ def inject_user():
     user = AnonymousUser()
     if uid:
         row = get_db().execute(
-            "SELECT id, name, email, avatar_url, banner_url, role "
+            "SELECT id, name, email, avatar_url, banner_url, bio, role "
             "FROM users WHERE id = ?", (uid,)
         ).fetchone()
         if row:
@@ -440,14 +495,14 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
     liked_ids = set()
     if user_id:
         for r in db.execute(
-            "SELECT artwork_id FROM likes WHERE user_id = ?", (user_id,)
+                "SELECT artwork_id FROM likes WHERE user_id = ?", (user_id,)
         ).fetchall():
             liked_ids.add(r["artwork_id"])
 
     followed_author_ids = set()
     if user_id:
         for r in db.execute(
-            "SELECT following_id FROM follows WHERE follower_id = ?", (user_id,)
+                "SELECT following_id FROM follows WHERE follower_id = ?", (user_id,)
         ).fetchall():
             followed_author_ids.add(r["following_id"])
 
@@ -460,28 +515,36 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
             "WHERE c.artwork_id = ? ORDER BY c.created_at ASC",
             (row["id"],)
         ).fetchall()
+        images = [r["url"] for r in db.execute(
+            "SELECT url FROM artwork_images WHERE artwork_id = ? "
+            "ORDER BY position, id", (row["id"],)
+        ).fetchall()]
+        if not images:
+            images = [row["image"]]
 
         result.append({
-            "id":            row["id"],
-            "user_id":       row["user_id"],
-            "author_id":     row["user_id"],
-            "author_name":   row["author_name"],
+            "id": row["id"],
+            "user_id": row["user_id"],
+            "author_id": row["user_id"],
+            "author_name": row["author_name"],
             "author_avatar": row["author_avatar"] or "",
-            "title":         row["title"],
-            "tags":          [t.strip() for t in (row["tags"] or "").split(",") if t.strip()],
-            "image":         row["image"],
-            "likes":         row["likes_count"],
-            "liked_by_me":   row["id"] in liked_ids,
+            "title": row["title"],
+            "description": row["description"] or "",
+            "tags": [t.strip() for t in (row["tags"] or "").split(",") if t.strip()],
+            "image": row["image"],
+            "images": images,
+            "likes": row["likes_count"],
+            "liked_by_me": row["id"] in liked_ids,
             "author_is_followed_by_me": (row["user_id"] in followed_author_ids
                                          and row["user_id"] != user_id),
-            "created_at":    row["created_at"],
+            "created_at": row["created_at"],
             "comments": [{
-                "id":            c["id"],
-                "author_id":     c["user_id"],
-                "author_name":   c["author_name"],
+                "id": c["id"],
+                "author_id": c["user_id"],
+                "author_name": c["author_name"],
                 "author_avatar": c["author_avatar"] or "",
-                "text":          c["text"],
-                "created_at":    c["created_at"],
+                "text": c["text"],
+                "created_at": c["created_at"],
             } for c in comments],
         })
     return result
@@ -647,6 +710,141 @@ def _send_code_email(email: str, code: str) -> bool:
     return False
 
 
+def _send_new_artwork_email(to_email, author_name, artwork_title,
+                            artwork_url, artwork_image="", description=""):
+    """Письмо подписчику о новой работе автора."""
+    if not SMTP_HOST:
+        print(f"\n=== ArtSpace: новая работа (SMTP не настроен) ===")
+        print(f"Кому:   {to_email}")
+        print(f"Автор:  {author_name}")
+        print(f"Работа: {artwork_title}")
+        print(f"Ссылка: {artwork_url}")
+        print("==================================================\n")
+        return False
+
+    import smtplib
+    from email.message import EmailMessage
+
+    msg = EmailMessage()
+    msg["Subject"] = f"{author_name} опубликовал(а) новую работу — «{artwork_title}»"
+    msg["From"]    = SMTP_FROM
+    msg["To"]      = to_email
+
+    desc_short = (description or "").strip()
+    if len(desc_short) > 300:
+        desc_short = desc_short[:300].rstrip() + "…"
+
+    text_body = (
+        f"Здравствуйте!\n\n"
+        f"{author_name} только что опубликовал(а) новую работу на ArtSpace:\n\n"
+        f"    «{artwork_title}»\n\n"
+    )
+    if desc_short:
+        text_body += f"{desc_short}\n\n"
+    text_body += (
+        f"Посмотреть: {artwork_url}\n\n"
+        f"— ArtSpace\n"
+    )
+
+    image_html = ""
+    if artwork_image:
+        image_html = (
+            f'<img src="{artwork_image}" alt="{artwork_title}" '
+            f'style="width:100%;max-height:320px;object-fit:cover;'
+            f'border-radius:12px;display:block;margin:0 0 18px;">'
+        )
+
+    html_body = f"""\
+<!doctype html>
+<html lang="ru">
+<body style="margin:0;padding:24px;background:#f4f5f8;
+             font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;">
+  <div style="max-width:520px;margin:0 auto;background:#fff;
+              border-radius:16px;padding:28px;
+              box-shadow:0 8px 24px -12px rgba(20,22,28,.15);">
+    <p style="margin:0 0 6px;font-size:13px;color:#8e93a4;
+              text-transform:uppercase;letter-spacing:1.2px;font-weight:700;">
+      Новая работа
+    </p>
+    <h1 style="margin:0 0 6px;font-size:22px;color:#14161c;">
+      {artwork_title}
+    </h1>
+    <p style="margin:0 0 18px;color:#5b6070;font-size:14px;">
+      Автор: <b>{author_name}</b>
+    </p>
+    {image_html}
+    <p style="margin:0 0 20px;color:#2d2743;font-size:14px;line-height:1.55;">
+      {desc_short or 'Без описания.'}
+    </p>
+    <p style="margin:0 0 18px;text-align:center;">
+      <a href="{artwork_url}" style="display:inline-block;
+         background:#a485ff;color:#fff;text-decoration:none;
+         padding:12px 24px;border-radius:10px;font-weight:700;font-size:14px;">
+        Посмотреть работу
+      </a>
+    </p>
+    <p style="margin:18px 0 0;font-size:12px;color:#8e93a4;">
+      Вы получили это письмо, потому что подписаны на {author_name}.
+      Управлять подписками можно в профиле автора.
+    </p>
+  </div>
+</body>
+</html>"""
+
+    msg.set_content(text_body)
+    msg.add_alternative(html_body, subtype="html")
+
+    try:
+        if SMTP_USE_SSL:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+                s.login(SMTP_USER, SMTP_PASS)
+                s.send_message(msg)
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+                s.ehlo(); s.starttls(); s.ehlo()
+                s.login(SMTP_USER, SMTP_PASS)
+                s.send_message(msg)
+        print(f"[email] Уведомление о новой работе → {to_email}")
+        return True
+    except Exception as e:
+        print(f"[email] Ошибка отправки {to_email}: {e}")
+        return False
+
+
+def _notify_followers(artwork_url, author_id, author_name, title,
+                      image, description):
+    """Рассылка подписчикам в фоновом потоке (не блокирует публикацию).
+
+    `artwork_url` уже собран в request-контексте (см. /upload),
+    поэтому внутри потока нам не нужен app/request context.
+    """
+    def worker():
+        try:
+            db = sqlite3.connect(DB_PATH)
+            db.row_factory = sqlite3.Row
+            rows = db.execute("""
+                SELECT u.email FROM follows f
+                JOIN users u ON u.id = f.follower_id
+                WHERE f.following_id = ?
+                  AND u.verified = 1
+                  AND u.id != ?
+            """, (author_id, author_id)).fetchall()
+            db.close()
+
+            if not rows:
+                return
+
+            for r in rows:
+                _send_new_artwork_email(
+                    r["email"], author_name, title, artwork_url,
+                    image, description
+                )
+        except Exception as e:
+            print(f"[notify_followers] Ошибка: {e}")
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "GET":
@@ -769,37 +967,69 @@ def upload():
     if request.method == "GET":
         return render_template("upload.html")
 
-    title = (request.form.get("title") or "").strip()[:80]
-    tags_raw = (request.form.get("tags") or "").strip()
-    image_url = (request.form.get("url") or "").strip()
-    file = request.files.get("file")
+    title     = (request.form.get("title") or "").strip()[:80]
+    tags_raw  = (request.form.get("tags") or "").strip()
+    description = (request.form.get("description") or "").strip()[:1000]
+    url_input = (request.form.get("url") or "").strip()
+    files     = request.files.getlist("files")[:4]
 
     if not title:
         flash("Название обязательно.")
         return redirect(url_for("upload"))
 
-    if file and file.filename and _allowed(file.filename):
-        ext = file.filename.rsplit(".", 1)[1].lower()
-        fname = f"{uuid.uuid4().hex}.{ext}"
-        file.save(os.path.join(UPLOAD_DIR, secure_filename(fname)))
-        image_path = url_for("static", filename=f"uploads/{fname}")
-    elif image_url:
-        image_path = image_url
-    else:
-        image_path = _make_art(abs(hash(title)) % 100)
+    image_urls = []
+    for f in files:
+        if f and f.filename and _allowed(f.filename):
+            ext   = f.filename.rsplit(".", 1)[1].lower()
+            fname = f"{uuid.uuid4().hex}.{ext}"
+            f.save(os.path.join(UPLOAD_DIR, secure_filename(fname)))
+            image_urls.append(url_for("static", filename=f"uploads/{fname}"))
+
+    if not image_urls and url_input:
+        image_urls.append(url_input)
+
+    if not image_urls:
+        image_urls = [_make_art(abs(hash(title)) % 100)]
+
+    image_urls = image_urls[:4]
 
     tags = ", ".join(
         t.strip().lstrip("#") for t in tags_raw.split(",") if t.strip()
     )[:120]
 
     db = get_db()
-    db.execute(
-        "INSERT INTO artworks (user_id, title, tags, image, created_at) "
-        "VALUES (?, ?, ?, ?, ?)",
-        (session["user_id"], title, tags, image_path,
+    cur = db.execute(
+        "INSERT INTO artworks (user_id, title, tags, image, description, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (session["user_id"], title, tags, image_urls[0], description,
          datetime.utcnow().isoformat())
     )
+    art_id = cur.lastrowid
+    for i, url in enumerate(image_urls):
+        db.execute(
+            "INSERT INTO artwork_images (artwork_id, url, position) "
+            "VALUES (?, ?, ?)", (art_id, url, i)
+        )
     db.commit()
+
+    # Строим URL здесь, в активном request-контексте — url_for с _external
+    # работает только внутри запроса. В фоновый поток передаём готовую ссылку.
+    if PUBLIC_URL:
+        artwork_url = f"{PUBLIC_URL}/?open={art_id}"
+    else:
+        artwork_url = url_for("index", _external=True) + f"?open={art_id}"
+
+    row = db.execute("SELECT name FROM users WHERE id=?",
+                     (session["user_id"],)).fetchone()
+    _notify_followers(
+        artwork_url=artwork_url,
+        author_id=session["user_id"],
+        author_name=row["name"],
+        title=title,
+        image=image_urls[0] if image_urls else "",
+        description=description,
+    )
+
     return redirect(url_for("index"))
 
 
@@ -977,12 +1207,13 @@ def profile():
 @login_required
 def profile_update():
     name = (request.form.get("name") or "").strip()[:40]
+    bio  = (request.form.get("bio") or "").strip()[:500]
     if not name:
         flash("Имя обязательно.")
         return redirect(url_for("profile"))
     db = get_db()
-    db.execute("UPDATE users SET name=? WHERE id=?",
-               (name, session["user_id"]))
+    db.execute("UPDATE users SET name=?, bio=? WHERE id=?",
+               (name, bio, session["user_id"]))
     db.commit()
     flash("Профиль обновлён.")
     return redirect(url_for("profile"))
@@ -1079,11 +1310,12 @@ def artwork_json(artwork_id):
         return jsonify({"ok": False, "error": "not_found"}), 404
     return jsonify({"ok": True, "artwork": arts[0]})
 
+
 @app.route("/artist/<int:user_id>")
 def artist_public(user_id):
     db = get_db()
     row = db.execute(
-        "SELECT id, name, avatar_url, banner_url, role "
+        "SELECT id, name, avatar_url, banner_url, bio, role "
         "FROM users WHERE id=?", (user_id,)
     ).fetchone()
     if not row:
@@ -1098,6 +1330,7 @@ def artist_public(user_id):
         "name": row["name"],
         "avatar_url": row["avatar_url"] or "",
         "banner_url": row["banner_url"] or "",
+        "bio": row["bio"] or "",
         "is_admin": row["role"] == "admin",
     }
     me = session.get("user_id")

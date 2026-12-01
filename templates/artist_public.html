@@ -68,6 +68,13 @@
     </div>
 </section>
 
+{% if artist.bio %}
+  <div class="profile-bio-card">
+    <div class="profile-bio-label">О себе</div>
+    <p class="profile-bio">{{ artist.bio }}</p>
+  </div>
+{% endif %}
+
 <section class="feed">
     {% if not artworks %}
     <div class="empty">

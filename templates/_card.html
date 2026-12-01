@@ -1,6 +1,9 @@
 <article class="card" data-id="{{ art.id }}">
-    <div class="art-wrap">
-        <img class="art-img" src="{{ art.image }}" alt="{{ art.title }}" loading="lazy">
+    <div class="art-wrap {% if art.images|length > 1 %}art-grid grid-{{ art.images|length }}{% endif %}">
+        {% for url in art.images %}
+        <img class="art-img" src="{{ url }}" alt="{{ art.title }}"
+             loading="lazy" data-index="{{ loop.index0 }}">
+        {% endfor %}
     </div>
 
     <div class="card-body">
@@ -39,6 +42,10 @@
         </div>
 
         <h3 class="art-title">{{ art.title }}</h3>
+
+        {% if art.description %}
+        <p class="art-desc">{{ art.description }}</p>
+        {% endif %}
 
         {% if art.tags %}
         <div class="tags">
