@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}
+  {{ 'Подписчики' if tab == 'followers' else 'Подписки' }} —
+  {{ owner.name }} — ArtSpace
+{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>
+    <a href="{{ url_for('artist_public', user_id=owner.id) }}"
+       style="color:inherit;">{{ owner.name }}</a>
+  </h1>
+  <p>{{ 'Подписчики' if tab == 'followers' else 'Подписки' }}</p>
+</section>
+
+<div class="toolbar">
+  <div class="tabs">
+    <a class="tab {{ 'active' if tab == 'followers' }}"
+       href="{{ url_for('artist_followers', user_id=owner.id) }}">
+      Подписчики <span class="tab-count">{{ followers_count }}</span>
+    </a>
+    <a class="tab {{ 'active' if tab == 'following' }}"
+       href="{{ url_for('artist_following', user_id=owner.id) }}">
+      Подписки <span class="tab-count">{{ following_count }}</span>
+    </a>
+  </div>
+  <a href="{{ url_for('artist_public', user_id=owner.id) }}"
+     class="btn btn-ghost btn-sm" style="margin-left:auto;">
+    ← В профиль
+  </a>
+</div>
+
+<section class="users-list">
+  {% if not users %}
+    <div class="empty">
+      <h3>Пока никого</h3>
+      <p>
+        {% if tab == 'followers' %}
+          У {{ owner.name }} ещё нет подписчиков.
+        {% else %}
+          {{ owner.name }} пока ни на кого не подписан.
+        {% endif %}
+      </p>
+      {% if tab == 'following' %}
+        <a href="{{ url_for('artists') }}" class="btn btn-primary">
+          Найти художников
+        </a>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  {% for u in users %}
+    <div class="user-row">
+      <a href="{{ url_for('artist_public', user_id=u.id) }}"
+         class="avatar" style="--h: {{ u.name|hue }}">
+        {% if u.avatar_url %}
+          <img src="{{ u.avatar_url }}" alt="{{ u.name }}" class="avatar-img">
+        {% else %}
+          {{ u.name|initial }}
+        {% endif %}
+      </a>
+
+      <div class="user-meta">
+        <a href="{{ url_for('artist_public', user_id=u.id) }}"
+           class="user-name">{{ u.name }}</a>
+        <div class="user-badges">
+          {% if u.is_admin %}
+            <span class="badge badge-admin">админ</span>
+          {% endif %}
+          {% if u.is_me %}
+            <span class="badge badge-following">это вы</span>
+          {% elif u.is_following_me %}
+            <span class="badge badge-following">✓ Вы подписаны</span>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if current_user.is_authenticated and not u.is_me %}
+        <button type="button"
+                class="btn btn-sm follow-btn
+                       {{ 'active' if u.is_following_me else 'btn-primary' }}"
+                data-action="follow"
+                data-user-id="{{ u.id }}"
+                data-following="{{ '1' if u.is_following_me else '0' }}">
+          {{ 'Отписаться' if u.is_following_me else 'Подписаться' }}
+        </button>
+      {% endif %}
+    </div>
+  {% endfor %}
+</section>
+{% endblock %}

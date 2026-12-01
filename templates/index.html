@@ -2,35 +2,48 @@
 
 {% block content %}
 <section class="hero">
-  <h1>Работы художников</h1>
-  <p>Делитесь творчеством, вдохновляйтесь и находите единомышленников.</p>
+    <h1>Работы художников</h1>
+    <p>Делитесь творчеством, вдохновляйтесь и находите единомышленников.</p>
 </section>
 
 <div class="toolbar">
-  <div class="tabs">
-    <a class="tab {{ 'active' if sort|default('new') != 'popular' }}"
-       href="{{ url_for('index', sort='new', q=q|default('') or None) }}">Свежие</a>
-    <a class="tab {{ 'active' if sort|default('new') == 'popular' }}"
-       href="{{ url_for('index', sort='popular', q=q|default('') or None) }}">Популярные</a>
-  </div>
-  <div class="counter">
-    {% if q %}По запросу «{{ q }}»: {% endif %}
-    {{ artworks|length }} работ
-  </div>
+    <div class="tabs">
+        <a class="tab {{ 'active' if feed|default('all') == 'all' and sort|default('new') != 'popular' }}"
+           href="{{ url_for('index', sort='new', feed='all', q=q or None) }}">Свежие</a>
+        <a class="tab {{ 'active' if feed|default('all') == 'all' and sort|default('new') == 'popular' }}"
+           href="{{ url_for('index', sort='popular', feed='all', q=q or None) }}">Популярные</a>
+        {% if current_user.is_authenticated %}
+        <a class="tab {{ 'active' if feed == 'following' }}"
+           href="{{ url_for('index', feed='following', q=q or None) }}">Подписки</a>
+        {% endif %}
+    </div>
+    <div class="counter">
+        {% if q %}По запросу «{{ q }}»: {% endif %}
+        {{ artworks|length }} работ
+    </div>
 </div>
 
 <section class="feed">
-  {% if not artworks %}
+    {% if not artworks %}
     <div class="empty">
-      <h3>{% if q %}Ничего не найдено{% else %}Здесь пока пусто{% endif %}</h3>
-      <p>{% if q %}Попробуйте изменить запрос.{% else %}Станьте первым, кто поделится работой.{% endif %}</p>
-      {% if current_user.is_authenticated %}
+        {% if feed == 'following' %}
+        <h3>Вы ещё ни на кого не подписаны</h3>
+        <p>Найдите интересных авторов и подпишитесь — их работы появятся здесь.</p>
+        <a href="{{ url_for('artists') }}" class="btn btn-primary">Найти художников</a>
+        {% elif q %}
+        <h3>Ничего не найдено</h3>
+        <p>Попробуйте изменить запрос.</p>
+        {% else %}
+        <h3>Здесь пока пусто</h3>
+        <p>Станьте первым, кто поделится работой.</p>
+        {% if current_user.is_authenticated %}
         <a href="{{ url_for('upload') }}" class="btn btn-primary">+ Загрузить работу</a>
-      {% else %}
+        {% else %}
         <a href="{{ url_for('register') }}" class="btn btn-primary">Зарегистрироваться</a>
-      {% endif %}
+        {% endif %}
+        {% endif %}
     </div>
-  {% endif %}
-  {% for art in artworks %}{% include "_card.html" %}{% endfor %}
+    {% endif %}
+    {% for art in artworks %}{% include "_card.html" %}{% endfor %}
 </section>
 {% endblock %}

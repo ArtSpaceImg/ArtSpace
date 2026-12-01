@@ -16,15 +16,16 @@ from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from dotenv import load_dotenv
+
 load_dotenv()
 
 # ==================== Пути и конфиг ====================
-BASE_DIR     = os.path.abspath(os.path.dirname(__file__))
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 INSTANCE_DIR = os.path.join(BASE_DIR, "instance")
-UPLOAD_DIR   = os.path.join(BASE_DIR, "static", "uploads")
-AVATAR_DIR   = os.path.join(UPLOAD_DIR, "avatars")
-BANNER_DIR   = os.path.join(UPLOAD_DIR, "banners")
-DB_PATH      = os.path.join(INSTANCE_DIR, "artspace.db")
+UPLOAD_DIR = os.path.join(BASE_DIR, "static", "uploads")
+AVATAR_DIR = os.path.join(UPLOAD_DIR, "avatars")
+BANNER_DIR = os.path.join(UPLOAD_DIR, "banners")
+DB_PATH = os.path.join(INSTANCE_DIR, "artspace.db")
 
 ALLOWED_EXT = {"png", "jpg", "jpeg", "gif", "webp", "svg"}
 
@@ -36,15 +37,16 @@ app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-artspace-secret")
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
 app.permanent_session_lifetime = timedelta(days=30)
 
-SMTP_HOST    = os.environ.get("SMTP_HOST", "").strip()
-SMTP_PORT    = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0") == "1"
-SMTP_USER    = os.environ.get("SMTP_USER", "").strip()
-SMTP_PASS    = os.environ.get("SMTP_PASS", "").strip()
-SMTP_FROM    = os.environ.get("SMTP_FROM", SMTP_USER or "noreply@artspace.local")
+SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+SMTP_PASS = os.environ.get("SMTP_PASS", "").strip()
+SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER or "noreply@artspace.local")
 
 if SMTP_HOST and not SMTP_USER:
     print("[warn] SMTP_HOST задан, но SMTP_USER пуст — письма не будут отправляться")
+
 
 # ==================== Пресеты аватаров ====================
 def _preset_avatar(hue: int) -> str:
@@ -131,6 +133,19 @@ CREATE INDEX IF NOT EXISTS idx_artworks_user ON artworks(user_id);
 CREATE INDEX IF NOT EXISTS idx_comments_art  ON comments(artwork_id);
 CREATE INDEX IF NOT EXISTS idx_likes_art     ON likes(artwork_id);
 
+CREATE TABLE IF NOT EXISTS follows (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    follower_id  INTEGER NOT NULL,
+    following_id INTEGER NOT NULL,
+    created_at   TEXT NOT NULL,
+    UNIQUE (follower_id, following_id),
+    FOREIGN KEY (follower_id)  REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (following_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_follows_follower  ON follows(follower_id);
+CREATE INDEX IF NOT EXISTS idx_follows_following ON follows(following_id);
+
 CREATE TABLE IF NOT EXISTS materials (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER NOT NULL,
@@ -149,7 +164,7 @@ CREATE INDEX IF NOT EXISTS idx_materials_created ON materials(created_at);
 def _schema_is_current(db) -> bool:
     """True, если структура БД соответствует SCHEMA (по ключевым колонкам)."""
     try:
-        users_cols    = {r[1] for r in db.execute("PRAGMA table_info(users)")}
+        users_cols = {r[1] for r in db.execute("PRAGMA table_info(users)")}
         artworks_cols = {r[1] for r in db.execute("PRAGMA table_info(artworks)")}
         comments_cols = {r[1] for r in db.execute("PRAGMA table_info(comments)")}
     except sqlite3.DatabaseError:
@@ -192,12 +207,12 @@ def init_db():
 def _seed(db):
     now = datetime.utcnow()
     demo = [
-        ("Алиса Ветрова",  "alice@artspace.local", "password123"),
-        ("Марк Дюбов",     "mark@artspace.local",  "password123"),
+        ("Алиса Ветрова", "alice@artspace.local", "password123"),
+        ("Марк Дюбов", "mark@artspace.local", "password123"),
         ("Ирина Соколова", "irina@artspace.local", "password123"),
-        ("Дан Ким",        "dan@artspace.local",   "password123"),
-        ("Лена Райт",      "lena@artspace.local",  "password123"),
-        ("Олег Тень",      "oleg@artspace.local",  "password123"),
+        ("Дан Ким", "dan@artspace.local", "password123"),
+        ("Лена Райт", "lena@artspace.local", "password123"),
+        ("Олег Тень", "oleg@artspace.local", "password123"),
     ]
 
     db.execute(
@@ -217,12 +232,12 @@ def _seed(db):
         user_ids.append(cur.lastrowid)
 
     demos = [
-        (0, "Неоновый город", "digital, неон, город",       2),
-        (1, "Тихий лес",       "акварель, природа",          7),
-        (2, "Портрет №4",      "портрет, масло",             14),
-        (3, "Сны о море",      "иллюстрация, море",          26),
-        (4, "Геометрия утра",  "абстракция, минимализм",     40),
-        (5, "Космический кит", "фэнтези, космос",            61),
+        (0, "Неоновый город", "digital, неон, город", 2),
+        (1, "Тихий лес", "акварель, природа", 7),
+        (2, "Портрет №4", "портрет, масло", 14),
+        (3, "Сны о море", "иллюстрация, море", 26),
+        (4, "Геометрия утра", "абстракция, минимализм", 40),
+        (5, "Космический кит", "фэнтези, космос", 61),
     ]
     art_ids = []
     for i, (u, title, tags, hours) in enumerate(demos):
@@ -293,12 +308,12 @@ class AnonymousUser:
 
 class AuthUser:
     def __init__(self, row):
-        self.id           = row["id"]
-        self.name         = row["name"]
-        self.email        = row["email"]
-        self.avatar_url   = row["avatar_url"] or ""
-        self.banner_url   = row["banner_url"] or ""
-        self.role         = row["role"]
+        self.id = row["id"]
+        self.name = row["name"]
+        self.email = row["email"]
+        self.avatar_url = row["avatar_url"] or ""
+        self.banner_url = row["banner_url"] or ""
+        self.role = row["role"]
         self.is_authenticated = True
 
     @property
@@ -328,11 +343,12 @@ def login_required(f):
     def wrapper(*a, **kw):
         if not session.get("user_id"):
             if request.is_json or request.path.startswith(
-                ("/like", "/comment", "/admin", "/profile")
+                    ("/like", "/comment", "/admin", "/profile")
             ):
                 return jsonify({"ok": False, "error": "auth_required"}), 401
             return redirect(url_for("login", next=request.path))
         return f(*a, **kw)
+
     return wrapper
 
 
@@ -346,6 +362,7 @@ def admin_required(f):
         if not row or row["role"] != "admin":
             return jsonify({"ok": False, "error": "forbidden"}), 403
         return f(*a, **kw)
+
     return wrapper
 
 
@@ -381,7 +398,7 @@ def _allowed(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXT
 
 
-def fetch_artworks(user_id=None, sort="new", q="", author_id=None):
+def fetch_artworks(user_id=None, sort="new", q="", author_id=None, feed="all"):
     db = get_db()
     order = ("likes_count DESC, a.created_at DESC" if sort == "popular"
              else "a.created_at DESC")
@@ -398,6 +415,11 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None):
     if author_id:
         where.append("a.user_id = ?")
         params.append(author_id)
+    if feed == "following" and user_id:
+        where.append(
+            "a.user_id IN (SELECT following_id FROM follows WHERE follower_id = ?)"
+        )
+        params.append(user_id)
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += f" ORDER BY {order}"
@@ -407,9 +429,16 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None):
     liked_ids = set()
     if user_id:
         for r in db.execute(
-            "SELECT artwork_id FROM likes WHERE user_id = ?", (user_id,)
+                "SELECT artwork_id FROM likes WHERE user_id = ?", (user_id,)
         ).fetchall():
             liked_ids.add(r["artwork_id"])
+
+    followed_author_ids = set()
+    if user_id:
+        for r in db.execute(
+                "SELECT following_id FROM follows WHERE follower_id = ?", (user_id,)
+        ).fetchall():
+            followed_author_ids.add(r["following_id"])
 
     result = []
     for row in rows:
@@ -422,26 +451,76 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None):
         ).fetchall()
 
         result.append({
-            "id":            row["id"],
-            "user_id":       row["user_id"],
-            "author_id":     row["user_id"],
-            "author_name":   row["author_name"],
+            "id": row["id"],
+            "user_id": row["user_id"],
+            "author_id": row["user_id"],
+            "author_name": row["author_name"],
             "author_avatar": row["author_avatar"] or "",
-            "title":         row["title"],
-            "tags":          [t.strip() for t in (row["tags"] or "").split(",") if t.strip()],
-            "image":         row["image"],
-            "likes":         row["likes_count"],
-            "liked_by_me":   row["id"] in liked_ids,
-            "created_at":    row["created_at"],
+            "title": row["title"],
+            "tags": [t.strip() for t in (row["tags"] or "").split(",") if t.strip()],
+            "image": row["image"],
+            "likes": row["likes_count"],
+            "liked_by_me": row["id"] in liked_ids,
+            "author_is_followed_by_me": (row["user_id"] in followed_author_ids
+                                         and row["user_id"] != user_id),
+            "created_at": row["created_at"],
             "comments": [{
-                "id":            c["id"],
-                "author_id":     c["user_id"],
-                "author_name":   c["author_name"],
+                "id": c["id"],
+                "author_id": c["user_id"],
+                "author_name": c["author_name"],
                 "author_avatar": c["author_avatar"] or "",
-                "text":          c["text"],
-                "created_at":    c["created_at"],
+                "text": c["text"],
+                "created_at": c["created_at"],
             } for c in comments],
         })
+    return result
+
+
+def get_follow_stats(user_id):
+    """Возвращает (followers, following) для пользователя."""
+    if not user_id:
+        return 0, 0
+    db = get_db()
+    followers = db.execute(
+        "SELECT COUNT(*) AS c FROM follows WHERE following_id=?", (user_id,)
+    ).fetchone()["c"]
+    following = db.execute(
+        "SELECT COUNT(*) AS c FROM follows WHERE follower_id=?", (user_id,)
+    ).fetchone()["c"]
+    return followers, following
+
+
+def is_following(follower_id, following_id):
+    if not follower_id or not following_id or follower_id == following_id:
+        return False
+    return get_db().execute(
+        "SELECT 1 FROM follows WHERE follower_id=? AND following_id=?",
+        (follower_id, following_id)
+    ).fetchone() is not None
+
+
+def _users_list_with_relations(user_ids, me):
+    """Возвращает список пользователей с признаками is_me / is_following_me."""
+    if not user_ids:
+        return []
+    db = get_db()
+    placeholders = ",".join("?" * len(user_ids))
+    rows = db.execute(
+        f"SELECT id, name, avatar_url, role FROM users "
+        f"WHERE id IN ({placeholders})", user_ids
+    ).fetchall()
+    by_id = {r["id"]: dict(r) for r in rows}
+
+    result = []
+    for uid in user_ids:
+        r = by_id.get(uid)
+        if not r:
+            continue
+        r["avatar_url"] = r["avatar_url"] or ""
+        r["is_admin"] = r["role"] == "admin"
+        r["is_me"] = (me == uid)
+        r["is_following_me"] = is_following(me, uid)
+        result.append(r)
     return result
 
 
@@ -449,9 +528,18 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None):
 @app.route("/")
 def index():
     sort = request.args.get("sort", "new")
-    q    = request.args.get("q", "").strip()
-    artworks = fetch_artworks(user_id=session.get("user_id"), sort=sort, q=q)
-    return render_template("index.html", artworks=artworks, sort=sort, q=q)
+    q = request.args.get("q", "").strip()
+    feed = request.args.get("feed", "all")
+
+    if feed == "following" and not session.get("user_id"):
+        return redirect(url_for("login", next="/?feed=following"))
+
+    artworks = fetch_artworks(
+        user_id=session.get("user_id"), sort=sort, q=q, feed=feed
+    )
+    return render_template(
+        "index.html", artworks=artworks, sort=sort, q=q, feed=feed
+    )
 
 
 # ==================== Регистрация / вход ====================
@@ -476,8 +564,8 @@ def _send_code_email(email: str, code: str) -> bool:
 
     msg = EmailMessage()
     msg["Subject"] = "ArtSpace — код подтверждения"
-    msg["From"]    = SMTP_FROM
-    msg["To"]      = email
+    msg["From"] = SMTP_FROM
+    msg["To"] = email
 
     text_body = (
         f"Здравствуйте!\n\n"
@@ -547,13 +635,14 @@ def _send_code_email(email: str, code: str) -> bool:
     print(f"[email fallback] Код для {email}: {code}")
     return False
 
+
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "GET":
         return render_template("register.html", error=None)
 
-    name     = (request.form.get("name") or "").strip()[:40]
-    email    = (request.form.get("email") or "").strip().lower()
+    name = (request.form.get("name") or "").strip()[:40]
+    email = (request.form.get("email") or "").strip().lower()
     password = request.form.get("password") or ""
 
     if not name or not email or len(password) < 8:
@@ -637,7 +726,7 @@ def login():
     if request.method == "GET":
         return render_template("login.html", error=None)
 
-    email    = (request.form.get("email") or "").strip().lower()
+    email = (request.form.get("email") or "").strip().lower()
     password = request.form.get("password") or ""
     db = get_db()
     row = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
@@ -669,10 +758,10 @@ def upload():
     if request.method == "GET":
         return render_template("upload.html")
 
-    title     = (request.form.get("title") or "").strip()[:80]
-    tags_raw  = (request.form.get("tags") or "").strip()
+    title = (request.form.get("title") or "").strip()[:80]
+    tags_raw = (request.form.get("tags") or "").strip()
     image_url = (request.form.get("url") or "").strip()
-    file      = request.files.get("file")
+    file = request.files.get("file")
 
     if not title:
         flash("Название обязательно.")
@@ -707,10 +796,10 @@ def upload():
 @app.route("/like/<int:artwork_id>", methods=["POST"])
 @login_required
 def like(artwork_id):
-    data   = request.get_json(silent=True) or {}
-    liked  = bool(data.get("liked", True))
-    uid    = session["user_id"]
-    db     = get_db()
+    data = request.get_json(silent=True) or {}
+    liked = bool(data.get("liked", True))
+    uid = session["user_id"]
+    db = get_db()
 
     if not db.execute("SELECT 1 FROM artworks WHERE id=?",
                       (artwork_id,)).fetchone():
@@ -742,6 +831,47 @@ def like(artwork_id):
     return jsonify({"ok": True, "likes": new_count, "liked": still_liked})
 
 
+@app.route("/follow/<int:user_id>", methods=["POST"])
+@login_required
+def follow(user_id):
+    me = session["user_id"]
+    if user_id == me:
+        return jsonify({"ok": False, "error": "self"}), 400
+
+    db = get_db()
+    target = db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone()
+    if not target:
+        return jsonify({"ok": False, "error": "not_found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    want = bool(data.get("follow", True))
+
+    exists = db.execute(
+        "SELECT id FROM follows WHERE follower_id=? AND following_id=?",
+        (me, user_id)
+    ).fetchone()
+
+    if want and not exists:
+        db.execute(
+            "INSERT INTO follows (follower_id, following_id, created_at) "
+            "VALUES (?, ?, ?)",
+            (me, user_id, datetime.utcnow().isoformat())
+        )
+    elif not want and exists:
+        db.execute("DELETE FROM follows WHERE id=?", (exists["id"],))
+    db.commit()
+
+    followers = db.execute(
+        "SELECT COUNT(*) AS c FROM follows WHERE following_id=?", (user_id,)
+    ).fetchone()["c"]
+    still = db.execute(
+        "SELECT 1 FROM follows WHERE follower_id=? AND following_id=?",
+        (me, user_id)
+    ).fetchone() is not None
+
+    return jsonify({"ok": True, "following": still, "followers": followers})
+
+
 @app.route("/comment/<int:artwork_id>", methods=["POST"])
 @login_required
 def comment(artwork_id):
@@ -751,7 +881,7 @@ def comment(artwork_id):
         return jsonify({"ok": False, "error": "empty"}), 400
 
     uid = session["user_id"]
-    db  = get_db()
+    db = get_db()
     if not db.execute("SELECT 1 FROM artworks WHERE id=?",
                       (artwork_id,)).fetchone():
         return jsonify({"ok": False, "error": "not_found"}), 404
@@ -767,9 +897,9 @@ def comment(artwork_id):
     return jsonify({
         "ok": True,
         "comment": {
-            "id":         cur.lastrowid,
-            "author":     row["name"],
-            "text":       text,
+            "id": cur.lastrowid,
+            "author": row["name"],
+            "text": text,
             "created_at": created,
         }
     })
@@ -779,7 +909,7 @@ def comment(artwork_id):
 @login_required
 def delete_art(artwork_id):
     uid = session["user_id"]
-    db  = get_db()
+    db = get_db()
     row = db.execute(
         "SELECT a.user_id, u.role FROM artworks a "
         "JOIN users u ON u.id=? WHERE a.id=?",
@@ -799,7 +929,7 @@ def delete_art(artwork_id):
 @login_required
 def delete_comment(comment_id):
     uid = session["user_id"]
-    db  = get_db()
+    db = get_db()
     row = db.execute(
         "SELECT c.user_id, u.role FROM comments c "
         "JOIN users u ON u.id=? WHERE c.id=?",
@@ -822,8 +952,13 @@ def profile():
     uid = session["user_id"]
     artworks = fetch_artworks(user_id=uid, author_id=uid)
     likes_total = sum(a["likes"] for a in artworks)
+    followers, following = get_follow_stats(uid)
     return render_template(
-        "profile.html", artworks=artworks, likes_total=likes_total
+        "profile.html",
+        artworks=artworks,
+        likes_total=likes_total,
+        followers_count=followers,
+        following_count=following,
     )
 
 
@@ -846,11 +981,11 @@ def profile_update():
 @login_required
 def profile_avatar():
     uid = session["user_id"]
-    db  = get_db()
+    db = get_db()
 
     if request.is_json:
         data = request.get_json(silent=True) or {}
-        url  = (data.get("url") or "").strip()
+        url = (data.get("url") or "").strip()
         if not url or url not in AVATAR_PRESETS:
             return jsonify({"ok": False, "error": "invalid_url"}), 400
         db.execute("UPDATE users SET avatar_url=? WHERE id=?", (url, uid))
@@ -897,27 +1032,38 @@ def artists():
                    SELECT COUNT(*) FROM likes l
                    JOIN artworks a2 ON a2.id = l.artwork_id
                    WHERE a2.user_id = u.id
-               ), 0) AS likes_total
+               ), 0) AS likes_total,
+               (SELECT COUNT(*) FROM follows WHERE following_id = u.id) AS followers_count
         FROM users u
         JOIN artworks a ON a.user_id = u.id
         GROUP BY u.id
         ORDER BY likes_total DESC, artworks_count DESC, u.name
     """).fetchall()
 
+    me = session.get("user_id")
+    followed_ids = set()
+    if me:
+        for r in db.execute(
+                "SELECT following_id FROM follows WHERE follower_id=?", (me,)
+        ).fetchall():
+            followed_ids.add(r["following_id"])
+
     artists_list = [{
-        "id":             r["id"],
-        "name":           r["name"],
-        "avatar_url":     r["avatar_url"] or "",
+        "id": r["id"],
+        "name": r["name"],
+        "avatar_url": r["avatar_url"] or "",
         "artworks_count": r["artworks_count"],
-        "likes_total":    r["likes_total"],
-        "is_admin":       r["role"] == "admin",
+        "likes_total": r["likes_total"],
+        "followers_count": r["followers_count"],
+        "is_admin": r["role"] == "admin",
+        "is_following_me": r["id"] in followed_ids,
     } for r in rows]
     return render_template("artists.html", artists=artists_list)
 
 
 @app.route("/artist/<int:user_id>")
 def artist_public(user_id):
-    db  = get_db()
+    db = get_db()
     row = db.execute(
         "SELECT id, name, avatar_url, banner_url, role "
         "FROM users WHERE id=?", (user_id,)
@@ -925,20 +1071,76 @@ def artist_public(user_id):
     if not row:
         abort(404)
 
-    artworks    = fetch_artworks(user_id=session.get("user_id"),
-                                author_id=user_id, sort="new")
+    artworks = fetch_artworks(user_id=session.get("user_id"),
+                              author_id=user_id, sort="new")
     likes_total = sum(a["likes"] for a in artworks)
 
     artist = {
-        "id":         row["id"],
-        "name":       row["name"],
+        "id": row["id"],
+        "name": row["name"],
         "avatar_url": row["avatar_url"] or "",
         "banner_url": row["banner_url"] or "",
-        "is_admin":   row["role"] == "admin",
+        "is_admin": row["role"] == "admin",
     }
+    me = session.get("user_id")
+    followers, following = get_follow_stats(user_id)
+    is_follow = is_following(me, user_id)
+
     return render_template(
         "artist_public.html",
-        artist=artist, artworks=artworks, likes_total=likes_total
+        artist=artist, artworks=artworks, likes_total=likes_total,
+        followers_count=followers, following_count=following,
+        is_following=is_follow,
+    )
+
+
+@app.route("/artist/<int:user_id>/followers")
+def artist_followers(user_id):
+    db = get_db()
+    owner = db.execute(
+        "SELECT id, name FROM users WHERE id=?", (user_id,)
+    ).fetchone()
+    if not owner:
+        abort(404)
+
+    rows = db.execute(
+        "SELECT follower_id FROM follows WHERE following_id=? "
+        "ORDER BY created_at DESC", (user_id,)
+    ).fetchall()
+    user_ids = [r["follower_id"] for r in rows]
+    users = _users_list_with_relations(user_ids, session.get("user_id"))
+
+    followers_count, following_count = get_follow_stats(user_id)
+    return render_template(
+        "follow_list.html",
+        owner={"id": owner["id"], "name": owner["name"]},
+        users=users, tab="followers",
+        followers_count=followers_count, following_count=following_count,
+    )
+
+
+@app.route("/artist/<int:user_id>/following")
+def artist_following(user_id):
+    db = get_db()
+    owner = db.execute(
+        "SELECT id, name FROM users WHERE id=?", (user_id,)
+    ).fetchone()
+    if not owner:
+        abort(404)
+
+    rows = db.execute(
+        "SELECT following_id FROM follows WHERE follower_id=? "
+        "ORDER BY created_at DESC", (user_id,)
+    ).fetchall()
+    user_ids = [r["following_id"] for r in rows]
+    users = _users_list_with_relations(user_ids, session.get("user_id"))
+
+    followers_count, following_count = get_follow_stats(user_id)
+    return render_template(
+        "follow_list.html",
+        owner={"id": owner["id"], "name": owner["name"]},
+        users=users, tab="following",
+        followers_count=followers_count, following_count=following_count,
     )
 
 
@@ -959,10 +1161,10 @@ def learn():
 @app.route("/learn/add", methods=["POST"])
 @admin_required
 def learn_add():
-    title       = (request.form.get("title") or "").strip()[:120]
+    title = (request.form.get("title") or "").strip()[:120]
     description = (request.form.get("description") or "").strip()[:2000]
-    image       = (request.form.get("image") or "").strip()
-    link        = (request.form.get("link") or "").strip()
+    image = (request.form.get("image") or "").strip()
+    link = (request.form.get("link") or "").strip()
 
     if not title:
         flash("Название материала обязательно.")
@@ -970,7 +1172,7 @@ def learn_add():
 
     file = request.files.get("file")
     if file and file.filename and _allowed(file.filename):
-        ext   = file.filename.rsplit(".", 1)[1].lower()
+        ext = file.filename.rsplit(".", 1)[1].lower()
         fname = f"mat_{uuid.uuid4().hex}.{ext}"
         file.save(os.path.join(UPLOAD_DIR, secure_filename(fname)))
         image = url_for("static", filename=f"uploads/{fname}")
@@ -1020,7 +1222,7 @@ init_db()
 
 
 def _bootstrap_admin():
-    email    = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
     password = os.environ.get("ADMIN_PASSWORD", "").strip()
     if not email or not password:
         return
@@ -1045,7 +1247,6 @@ def _bootstrap_admin():
 
 
 _bootstrap_admin()
-
 
 if __name__ == "__main__":
     app.run(debug=True)

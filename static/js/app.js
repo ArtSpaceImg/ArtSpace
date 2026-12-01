@@ -416,7 +416,8 @@
       confirmText.textContent  = text;
       confirmOkBtn.textContent = okText;
       confirmModal.hidden      = false;
-      document.body.style.overflow = 'hidden';
+  // На случай, если предыдущая сессия оставила body заблокированным
+      document.body.style.overflow = '';
       confirmResolve = resolve;
       setTimeout(() => confirmOkBtn.focus(), 60);
     });
@@ -461,6 +462,44 @@
         okText: 'Выйти'
       });
       if (ok) window.location.href = href;
+    });
+  });
+
+  /* ================= Подписка / отписка ================= */
+  document.querySelectorAll('[data-action="follow"]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const userId   = btn.dataset.userId;
+      const following = btn.dataset.following === '1';
+      if (!userId) return;
+
+      btn.disabled = true;
+      try {
+        const data = await api(`/follow/${userId}`, {
+          method: 'POST',
+          body: JSON.stringify({ follow: !following })
+        });
+
+        const now = !!data.following;
+        btn.dataset.following = now ? '1' : '0';
+        btn.textContent = now ? 'Отписаться' : 'Подписаться';
+        btn.classList.toggle('active', now);
+        btn.classList.toggle('btn-primary', !now);
+
+        const counter = document.querySelector('[data-role="followers-count"]');
+        if (counter && typeof data.followers === 'number') {
+          counter.textContent = data.followers;
+        }
+
+        toast(now ? 'Вы подписались' : 'Вы отписались');
+      } catch (err) {
+        if (isAuthError(err)) {
+          toast('Войдите, чтобы подписаться', 'error');
+        } else {
+          toast('Не удалось выполнить действие', 'error');
+        }
+      } finally {
+        btn.disabled = false;
+      }
     });
   });
 })();

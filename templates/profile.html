@@ -3,131 +3,141 @@
 
 {% block content %}
 <section class="profile-hero">
-  <div class="banner" data-role="profile-banner"
-       {% if current_user.banner_url %}style="background-image:url('{{ current_user.banner_url }}')"{% endif %}>
-  </div>
-
-  <div class="profile-header">
-    <div class="profile-avatar avatar" data-role="current-avatar"
-         style="--h: {{ current_user.name|hue }}">
-      {% if current_user.avatar_url %}
-        <img src="{{ current_user.avatar_url }}" alt="{{ current_user.name }}" class="avatar-img">
-      {% else %}
-        {{ current_user.name|initial }}
-      {% endif %}
+    <div class="banner" data-role="profile-banner"
+         {% if current_user.banner_url %}style="background-image:url('{{ current_user.banner_url }}')" {% endif %}>
     </div>
 
-    <div class="profile-meta">
-      <h1 class="profile-name">
-        {{ current_user.name }}
-        {% if current_user.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
-      </h1>
-      <div class="profile-stats">
-        <span>{{ current_user.email }}</span>
-        <span>·</span>
-        <span>{{ artworks|length }} работ</span>
-        <span>·</span>
-        <span>{{ likes_total }} лайков</span>
-      </div>
-    </div>
+    <div class="profile-header">
+        <div class="profile-avatar avatar" data-role="current-avatar"
+             style="--h: {{ current_user.name|hue }}">
+            {% if current_user.avatar_url %}
+            <img src="{{ current_user.avatar_url }}" alt="{{ current_user.name }}" class="avatar-img">
+            {% else %}
+            {{ current_user.name|initial }}
+            {% endif %}
+        </div>
 
-    <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm"
-       data-action="logout" data-confirm="1">Выйти</a>
-  </div>
+        <div class="profile-meta">
+            <h1 class="profile-name">
+                {{ current_user.name }}
+                {% if current_user.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
+            </h1>
+            <div class="profile-stats">
+                <span>{{ current_user.email }}</span>
+                <span>·</span>
+                <a class="stat-link"
+                   href="{{ url_for('artist_followers', user_id=current_user.id) }}">
+                    <b>{{ followers_count }}</b> подписчиков
+                </a>
+                <span>·</span>
+                <a class="stat-link"
+                   href="{{ url_for('artist_following', user_id=current_user.id) }}">
+                    <b>{{ following_count }}</b> подписок
+                </a>
+                <span>·</span>
+                <span>{{ artworks|length }} работ</span>
+                <span>·</span>
+                <span>{{ likes_total }} лайков</span>
+            </div>
+        </div>
+
+        <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm"
+           data-action="logout" data-confirm="1">Выйти</a>
+    </div>
 </section>
 
 <div class="profile-layout">
-  <!-- ============== ЛЕВАЯ КОЛОНКА: НАСТРОЙКИ ============== -->
-  <aside class="profile-sidebar">
+    <!-- ============== ЛЕВАЯ КОЛОНКА: НАСТРОЙКИ ============== -->
+    <aside class="profile-sidebar">
 
-    <section class="panel">
-      <h2 class="panel-title">Основная информация</h2>
-      <form method="post" action="{{ url_for('profile_update') }}" class="form-grid">
-        <label class="field">
-          <span>Имя</span>
-          <input name="name" required maxlength="40" value="{{ current_user.name }}">
-        </label>
-        <label class="field">
-          <span>Email</span>
-          <input type="email" value="{{ current_user.email }}" disabled>
-        </label>
-        <div class="form-actions">
-          <button type="submit" class="btn btn-primary">Сохранить</button>
+        <section class="panel">
+            <h2 class="panel-title">Основная информация</h2>
+            <form method="post" action="{{ url_for('profile_update') }}" class="form-grid">
+                <label class="field">
+                    <span>Имя</span>
+                    <input name="name" required maxlength="40" value="{{ current_user.name }}">
+                </label>
+                <label class="field">
+                    <span>Email</span>
+                    <input type="email" value="{{ current_user.email }}" disabled>
+                </label>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">Сохранить</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="panel">
+            <h2 class="panel-title">Аватар</h2>
+
+            <div class="panel-row">
+                <div class="preview-box">
+                    <div class="avatar lg" data-role="current-avatar"
+                         style="--h: {{ current_user.name|hue }}">
+                        {% if current_user.avatar_url %}
+                        <img src="{{ current_user.avatar_url }}" alt="Текущий аватар" class="avatar-img">
+                        {% else %}
+                        {{ current_user.name|initial }}
+                        {% endif %}
+                    </div>
+                    <span class="hint">Текущий аватар</span>
+                </div>
+
+                <form id="avatarForm" action="{{ url_for('profile_avatar') }}"
+                      method="post" enctype="multipart/form-data" class="form-inline">
+                    <label class="field">
+                        <span>Загрузить новый</span>
+                        <input type="file" name="file" accept="image/*" required>
+                    </label>
+                    <button type="submit" class="btn btn-primary">Загрузить</button>
+                    <span class="hint" data-role="avatar-status"></span>
+                </form>
+            </div>
+
+            <div class="presets">
+                <span class="hint">Или выберите готовый:</span>
+                <div class="presets-row">
+                    {% for preset in avatar_presets %}
+                    <button type="button" class="preset" data-avatar-preset="{{ preset }}"
+                            title="Выбрать этот аватар">
+                        <img src="{{ preset }}" alt="">
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <h2 class="panel-title">Баннер профиля</h2>
+            <form id="bannerForm" action="{{ url_for('profile_banner') }}"
+                  method="post" enctype="multipart/form-data" class="form-inline">
+                <label class="field">
+                    <span>Загрузить баннер</span>
+                    <input type="file" name="file" accept="image/*" required>
+                </label>
+                <button type="submit" class="btn btn-primary">Загрузить</button>
+            </form>
+        </section>
+
+    </aside>
+
+    <!-- ============== ПРАВАЯ КОЛОНКА: РАБОТЫ ============== -->
+    <section class="profile-main">
+        <div class="profile-main-head">
+            <h2 class="panel-title">Мои работы</h2>
+            <a href="{{ url_for('upload') }}" class="btn btn-primary btn-sm">+ Работа</a>
         </div>
-      </form>
-    </section>
 
-    <section class="panel">
-      <h2 class="panel-title">Аватар</h2>
-
-      <div class="panel-row">
-        <div class="preview-box">
-          <div class="avatar lg" data-role="current-avatar"
-               style="--h: {{ current_user.name|hue }}">
-            {% if current_user.avatar_url %}
-              <img src="{{ current_user.avatar_url }}" alt="Текущий аватар" class="avatar-img">
-            {% else %}
-              {{ current_user.name|initial }}
+        <div class="feed">
+            {% if not artworks %}
+            <div class="empty">
+                <h3>Пока нет работ</h3>
+                <p>Загрузите первую — она сразу появится в ленте.</p>
+                <a href="{{ url_for('upload') }}" class="btn btn-primary">+ Загрузить работу</a>
+            </div>
             {% endif %}
-          </div>
-          <span class="hint">Текущий аватар</span>
+            {% for art in artworks %}{% include "_card.html" %}{% endfor %}
         </div>
-
-        <form id="avatarForm" action="{{ url_for('profile_avatar') }}"
-              method="post" enctype="multipart/form-data" class="form-inline">
-          <label class="field">
-            <span>Загрузить новый</span>
-            <input type="file" name="file" accept="image/*" required>
-          </label>
-          <button type="submit" class="btn btn-primary">Загрузить</button>
-          <span class="hint" data-role="avatar-status"></span>
-        </form>
-      </div>
-
-      <div class="presets">
-        <span class="hint">Или выберите готовый:</span>
-        <div class="presets-row">
-          {% for preset in avatar_presets %}
-            <button type="button" class="preset" data-avatar-preset="{{ preset }}"
-                    title="Выбрать этот аватар">
-              <img src="{{ preset }}" alt="">
-            </button>
-          {% endfor %}
-        </div>
-      </div>
     </section>
-
-    <section class="panel">
-      <h2 class="panel-title">Баннер профиля</h2>
-      <form id="bannerForm" action="{{ url_for('profile_banner') }}"
-            method="post" enctype="multipart/form-data" class="form-inline">
-        <label class="field">
-          <span>Загрузить баннер</span>
-          <input type="file" name="file" accept="image/*" required>
-        </label>
-        <button type="submit" class="btn btn-primary">Загрузить</button>
-      </form>
-    </section>
-
-  </aside>
-
-  <!-- ============== ПРАВАЯ КОЛОНКА: РАБОТЫ ============== -->
-  <section class="profile-main">
-    <div class="profile-main-head">
-      <h2 class="panel-title">Мои работы</h2>
-      <a href="{{ url_for('upload') }}" class="btn btn-primary btn-sm">+ Работа</a>
-    </div>
-
-    <div class="feed">
-      {% if not artworks %}
-        <div class="empty">
-          <h3>Пока нет работ</h3>
-          <p>Загрузите первую — она сразу появится в ленте.</p>
-          <a href="{{ url_for('upload') }}" class="btn btn-primary">+ Загрузить работу</a>
-        </div>
-      {% endif %}
-      {% for art in artworks %}{% include "_card.html" %}{% endfor %}
-    </div>
-  </section>
 </div>
 {% endblock %}

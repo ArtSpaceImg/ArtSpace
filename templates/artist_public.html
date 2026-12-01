@@ -3,55 +3,78 @@
 
 {% block content %}
 <section class="profile-hero">
-  <div class="banner"
-       {% if artist.banner_url %}style="background-image:url('{{ artist.banner_url }}')"{% endif %}>
-  </div>
-
-  <div class="profile-header">
-    <div class="profile-avatar avatar" style="--h: {{ artist.name|hue }}">
-      {% if artist.avatar_url %}
-        <img src="{{ artist.avatar_url }}" alt="{{ artist.name }}" class="avatar-img">
-      {% else %}
-        {{ artist.name|initial }}
-      {% endif %}
+    <div class="banner"
+         {% if artist.banner_url %}style="background-image:url('{{ artist.banner_url }}')" {% endif %}>
     </div>
 
-    <div class="profile-meta">
-      <h1 class="profile-name">
-        {{ artist.name }}
-        {% if artist.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
-      </h1>
-      <div class="profile-stats">
-        <span>{{ artworks|length }} работ</span>
-        <span>·</span>
-        <span>{{ likes_total }} лайков</span>
-      </div>
-    </div>
+    <div class="profile-header">
+        <div class="profile-avatar avatar" style="--h: {{ artist.name|hue }}">
+            {% if artist.avatar_url %}
+            <img src="{{ artist.avatar_url }}" alt="{{ artist.name }}" class="avatar-img">
+            {% else %}
+            {{ artist.name|initial }}
+            {% endif %}
+        </div>
 
-    {% if current_user.is_admin %}
-      <div class="admin-tools">
-        {% if artist.avatar_url %}
-          <button type="button" class="btn btn-ghost btn-sm"
-                  data-action="admin-clear-avatar"
-                  data-user-id="{{ artist.id }}">Удалить аватар</button>
-        {% endif %}
-        {% if artist.banner_url %}
-          <button type="button" class="btn btn-ghost btn-sm"
-                  data-action="admin-clear-banner"
-                  data-user-id="{{ artist.id }}">Удалить баннер</button>
-        {% endif %}
-      </div>
-    {% endif %}
-  </div>
+        <div class="profile-meta">
+            <h1 class="profile-name">
+                {{ artist.name }}
+                {% if artist.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
+                {% if is_following %}<span class="badge badge-following">✓ Вы подписаны</span>{% endif %}
+            </h1>
+            <div class="profile-stats">
+                <a class="stat-link"
+                   href="{{ url_for('artist_followers', user_id=artist.id) }}">
+                    <b data-role="followers-count">{{ followers_count }}</b> подписчиков
+                </a>
+                <span>·</span>
+                <a class="stat-link"
+                   href="{{ url_for('artist_following', user_id=artist.id) }}">
+                    <b>{{ following_count }}</b> подписок
+                </a>
+                <span>·</span>
+                <span>{{ artworks|length }} работ</span>
+                <span>·</span>
+                <span>{{ likes_total }} лайков</span>
+            </div>
+        </div>
+
+        <div class="profile-actions">
+            {% if current_user.is_authenticated and current_user.id != artist.id %}
+            <button type="button"
+                    class="btn btn-sm follow-btn {{ 'active' if is_following else 'btn-primary' }}"
+                    data-action="follow"
+                    data-user-id="{{ artist.id }}"
+                    data-following="{{ '1' if is_following else '0' }}">
+                {{ 'Отписаться' if is_following else 'Подписаться' }}
+            </button>
+            {% endif %}
+
+            {% if current_user.is_admin %}
+            {% if artist.avatar_url %}
+            <button type="button" class="btn btn-ghost btn-sm"
+                    data-action="admin-clear-avatar"
+                    data-user-id="{{ artist.id }}">Удалить аватар
+            </button>
+            {% endif %}
+            {% if artist.banner_url %}
+            <button type="button" class="btn btn-ghost btn-sm"
+                    data-action="admin-clear-banner"
+                    data-user-id="{{ artist.id }}">Удалить баннер
+            </button>
+            {% endif %}
+            {% endif %}
+        </div>
+    </div>
 </section>
 
 <section class="feed">
-  {% if not artworks %}
+    {% if not artworks %}
     <div class="empty">
-      <h3>Пока нет работ</h3>
-      <p>Этот художник ещё ничего не опубликовал.</p>
+        <h3>Пока нет работ</h3>
+        <p>Этот художник ещё ничего не опубликовал.</p>
     </div>
-  {% endif %}
-  {% for art in artworks %}{% include "_card.html" %}{% endfor %}
+    {% endif %}
+    {% for art in artworks %}{% include "_card.html" %}{% endfor %}
 </section>
 {% endblock %}
