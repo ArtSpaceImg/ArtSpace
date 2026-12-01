@@ -25,9 +25,21 @@
     </label>
 
     <label class="field">
-        <span>Изображения (до 4 файлов)</span>
-        <input type="file" name="files" accept="image/*" multiple id="filesInput">
+  <span>
+    Изображения
+    {% if current_user.has_subscription %}(до 4 файлов){% else %}(только 1 без Pikme+){% endif %}
+  </span>
+        <input type="file" name="files" accept="image/*"
+               {% if current_user.has_subscription %}multiple{% endif %}
+               data-max-files="{{ 4 if current_user.has_subscription else 1 }}"
+               id="filesInput">
     </label>
+
+    {% if not current_user.has_subscription %}
+    <div class="upload-pikme-hint">
+        💎 С подпиской <b>Pikme+</b> можно загружать до 4 изображений и менять баннер профиля.
+    </div>
+    {% endif %}
 
     <label class="field">
         <span>…или ссылка на изображение</span>
@@ -54,7 +66,8 @@
 
     if (filesInput) {
       filesInput.addEventListener('change', e => {
-        const files = [...e.target.files].slice(0, 4);
+        const maxFiles = parseInt(filesInput.dataset.maxFiles || '1', 10);
+        const files = [...e.target.files].slice(0, maxFiles);
         preview.innerHTML = '';
         files.forEach(file => {
           const reader = new FileReader();
@@ -65,8 +78,8 @@
           };
           reader.readAsDataURL(file);
         });
-        if (e.target.files.length > 4) {
-          alert('Будет загружено только 4 первых изображения.');
+        if (e.target.files.length > maxFiles) {
+          alert(`Максимум ${maxFiles} изображени${maxFiles === 1 ? 'е' : 'я'}. Подписка Pikme+ позволяет загружать до 4.`);
         }
       });
     }

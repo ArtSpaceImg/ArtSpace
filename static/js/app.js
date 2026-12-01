@@ -334,6 +334,37 @@
         toast('Не удалось удалить материал', 'error');
       }
     }
+        /* ---------- Админ: переключение Pikme+ ---------- */
+    const adminToggleSub = e.target.closest('[data-action="admin-toggle-subscription"]');
+    if (adminToggleSub) {
+      const userId = adminToggleSub.dataset.userId;
+      if (!userId) return;
+
+      const isCurrently = adminToggleSub.dataset.hasSub === '1';
+      const action = isCurrently ? 'Отключить' : 'Включить';
+      const ok = await confirmDialog({
+        title: `${action} Pikme+?`,
+        text: isCurrently
+          ? 'Пользователь потеряет доступ к привилегиям подписки.'
+          : 'Пользователь получит плашку pikme и привилегии подписки.',
+        okText: action
+      });
+      if (!ok) return;
+
+      try {
+        const data = await api(`/admin/user/${userId}/toggle-subscription`, {
+          method: 'POST'
+        });
+        adminToggleSub.dataset.hasSub = data.has_subscription ? '1' : '0';
+        adminToggleSub.textContent = data.has_subscription
+          ? 'Отключить Pikme+' : 'Включить Pikme+';
+        toast(data.has_subscription ? 'Pikme+ включён' : 'Pikme+ отключён');
+        setTimeout(() => window.location.reload(), 400);
+      } catch (err) {
+        toast('Не удалось изменить статус', 'error');
+      }
+      return;
+    }
   });
 
   /* ================= Профиль: аватар-файл ================= */
@@ -386,7 +417,13 @@
         const fd  = new FormData(bannerForm);
         const res = await fetch(bannerForm.action, { method: 'POST', body: fd });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) throw new Error(data.error || 'fail');
+                if (!res.ok || !data.ok) {
+          if (data.error === 'subscription_required') {
+            toast('Смена баннера доступна только с Pikme+', 'error');
+            return;
+          }
+          throw new Error(data.error || 'fail');
+        }
 
         setFlash('Баннер обновлён');
         window.location.reload();
@@ -607,7 +644,10 @@
 
       renderThumbs(art, safeIdx);
 
-      lbAuthorName.textContent = art.author_name;
+      lbAuthorName.innerHTML = escapeHtml(art.author_name)
+        + (art.author_has_subscription
+             ? ' <span class="badge-pikme">pikme</span>'
+             : '');
       lbAuthorAvatar.style.setProperty('--h', hueOf(art.author_name));
       lbAuthorAvatar.innerHTML = art.author_avatar
         ? `<img src="${escapeHtml(art.author_avatar)}" alt="${escapeHtml(art.author_name)}" class="avatar-img">`

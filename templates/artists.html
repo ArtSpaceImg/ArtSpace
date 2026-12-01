@@ -33,6 +33,7 @@
             <div class="artist-name">
                 {{ a.name }}
                 {% if a.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
+                {% if a.has_subscription %}<span class="badge-pikme">pikme</span>{% endif %}
                 {% if a.is_following_me %}<span class="badge badge-following">✓ Вы подписаны</span>{% endif %}
             </div>
             <div class="artist-stats">

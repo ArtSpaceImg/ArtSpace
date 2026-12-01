@@ -1391,3 +1391,76 @@ img{ max-width:100%; display:block; }
 .lb-desc::-webkit-scrollbar-thumb{
   background:var(--scroll-thumb); border-radius:99px;
 }
+
+/* =========================================================
+   Плашка Pikme+
+   ========================================================= */
+.badge-pikme{
+  display:inline-block;
+  background:linear-gradient(135deg, #ff8fb1 0%, #ff5c8a 100%);
+  color:#fff;
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:.4px;
+  padding:2px 8px;
+  border-radius:999px;
+  text-transform:lowercase;
+  vertical-align:middle;
+  margin-left:6px;
+  box-shadow:0 2px 6px -2px rgba(255, 92, 138, .6);
+  white-space:nowrap;
+  line-height:1.4;
+}
+
+/* Слегка приглушённая версия в тёмной теме */
+[data-theme="dark"] .badge-pikme{
+  box-shadow:0 2px 8px -2px rgba(255, 92, 138, .8);
+}
+
+/* =========================================================
+   Блокировка Pikme+ (в профиле)
+   ========================================================= */
+.pikme-lock{
+  display:flex;
+  align-items:flex-start;
+  gap:14px;
+  padding:16px 18px;
+  background:linear-gradient(135deg,
+    rgba(255,143,177,.12) 0%,
+    rgba(255,92,138,.06) 100%);
+  border:1px dashed rgba(255,92,138,.4);
+  border-radius:var(--radius);
+}
+.pikme-lock-icon{
+  font-size:24px;
+  line-height:1;
+  flex:none;
+  filter:saturate(1.1);
+}
+.pikme-lock-title{
+  font-size:14px;
+  font-weight:800;
+  color:var(--rose);
+  margin-bottom:4px;
+}
+.pikme-lock-text p{
+  margin:0;
+  font-size:13px;
+  line-height:1.5;
+  color:var(--text-soft);
+}
+.pikme-lock-text b{ color:var(--text); }
+
+/* Подсказка в форме загрузки */
+.upload-pikme-hint{
+  padding:12px 14px;
+  background:linear-gradient(135deg,
+    rgba(255,143,177,.1) 0%,
+    rgba(255,92,138,.06) 100%);
+  border:1px solid rgba(255,92,138,.3);
+  border-radius:10px;
+  font-size:13px;
+  color:var(--text-soft);
+  line-height:1.5;
+}
+.upload-pikme-hint b{ color:var(--rose); }

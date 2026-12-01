@@ -20,9 +20,9 @@
             <div class="author-text">
                 <a href="{{ url_for('artist_public', user_id=art.author_id) }}"
                    class="author-name">
-                    {{ art.author_name }}{% if art.author_is_followed_by_me %}<span class="mini-badge-following"
-                                                                                    title="Вы подписаны">✓</span>{%
-                    endif %}
+                    {{ art.author_name }}{% if art.author_has_subscription %}<span class="badge-pikme" title="Pikme+">pikme</span>{%
+                    endif %}{% if art.author_is_followed_by_me %}<span class="mini-badge-following"
+                                                                       title="Вы подписаны">✓</span>{% endif %}
                 </a>
                 <div class="meta">{{ art.created_at|humanize }}</div>
             </div>

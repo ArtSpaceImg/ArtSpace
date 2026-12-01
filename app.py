@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS users (
     avatar_url          TEXT NOT NULL DEFAULT '',
     banner_url          TEXT NOT NULL DEFAULT '',
     bio                 TEXT NOT NULL DEFAULT '',
+    has_subscription    INTEGER NOT NULL DEFAULT 0,
     role                TEXT NOT NULL DEFAULT 'user',
     verified            INTEGER NOT NULL DEFAULT 0,
     verify_code         TEXT NOT NULL DEFAULT '',
@@ -222,6 +223,7 @@ def init_db():
     db.executescript(SCHEMA)
     _add_column_if_missing(db, "users",    "bio",         "TEXT NOT NULL DEFAULT ''")
     _add_column_if_missing(db, "artworks", "description", "TEXT NOT NULL DEFAULT ''")
+    _add_column_if_missing(db, "users", "has_subscription", "INTEGER NOT NULL DEFAULT 0")
     # Backfill: у старых работ ещё нет записей в artwork_images
     db.execute("""
         INSERT INTO artwork_images (artwork_id, url, position)
@@ -355,6 +357,7 @@ class AnonymousUser:
     avatar_url = ""
     banner_url = ""
     bio = ""
+    has_subscription = False
     role = "guest"
     is_authenticated = False
     is_admin = False
@@ -368,6 +371,7 @@ class AuthUser:
         self.avatar_url = row["avatar_url"] or ""
         self.banner_url = row["banner_url"] or ""
         self.bio = row["bio"] or ""
+        self.has_subscription = bool(row["has_subscription"])
         self.role = row["role"]
         self.is_authenticated = True
 
@@ -382,7 +386,8 @@ def inject_user():
     user = AnonymousUser()
     if uid:
         row = get_db().execute(
-            "SELECT id, name, email, avatar_url, banner_url, bio, role "
+            "SELECT id, name, email, avatar_url, banner_url, bio, "
+            "       has_subscription, role "
             "FROM users WHERE id = ?", (uid,)
         ).fetchone()
         if row:
@@ -460,6 +465,7 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
              else "a.created_at DESC")
     sql = (
         "SELECT a.*, u.name AS author_name, u.avatar_url AS author_avatar, "
+        "u.has_subscription AS author_has_subscription, "
         "(SELECT COUNT(*) FROM likes WHERE artwork_id = a.id) AS likes_count "
         "FROM artworks a JOIN users u ON u.id = a.user_id"
     )
@@ -537,6 +543,7 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
             "liked_by_me": row["id"] in liked_ids,
             "author_is_followed_by_me": (row["user_id"] in followed_author_ids
                                          and row["user_id"] != user_id),
+            "author_has_subscription": bool(row["author_has_subscription"]),
             "created_at": row["created_at"],
             "comments": [{
                 "id": c["id"],
@@ -967,11 +974,17 @@ def upload():
     if request.method == "GET":
         return render_template("upload.html")
 
+    user_row = get_db().execute(
+        "SELECT has_subscription FROM users WHERE id=?",
+        (session["user_id"],)
+    ).fetchone()
+    max_files = 4 if (user_row and user_row["has_subscription"]) else 1
+
     title     = (request.form.get("title") or "").strip()[:80]
     tags_raw  = (request.form.get("tags") or "").strip()
     description = (request.form.get("description") or "").strip()[:1000]
     url_input = (request.form.get("url") or "").strip()
-    files     = request.files.getlist("files")[:4]
+    files = request.files.getlist("files")[:max_files]
 
     if not title:
         flash("Название обязательно.")
@@ -991,7 +1004,7 @@ def upload():
     if not image_urls:
         image_urls = [_make_art(abs(hash(title)) % 100)]
 
-    image_urls = image_urls[:4]
+    image_urls = image_urls[:max_files]
 
     tags = ", ".join(
         t.strip().lstrip("#") for t in tags_raw.split(",") if t.strip()
@@ -1250,6 +1263,11 @@ def profile_avatar():
 @login_required
 def profile_banner():
     uid = session["user_id"]
+    row = get_db().execute(
+        "SELECT has_subscription FROM users WHERE id=?", (uid,)
+    ).fetchone()
+    if not row or not row["has_subscription"]:
+        return jsonify({"ok": False, "error": "subscription_required"}), 403
     file = request.files.get("file")
     if not file or not file.filename or not _allowed(file.filename):
         return jsonify({"ok": False, "error": "invalid_file"}), 400
@@ -1268,7 +1286,7 @@ def profile_banner():
 def artists():
     db = get_db()
     rows = db.execute("""
-        SELECT u.id, u.name, u.avatar_url, u.role,
+        SELECT u.id, u.name, u.avatar_url, u.role, u.has_subscription,
                COUNT(DISTINCT a.id) AS artworks_count,
                COALESCE((
                    SELECT COUNT(*) FROM likes l
@@ -1297,6 +1315,7 @@ def artists():
         "artworks_count": r["artworks_count"],
         "likes_total": r["likes_total"],
         "followers_count": r["followers_count"],
+        "has_subscription": bool(r["has_subscription"]),
         "is_admin": r["role"] == "admin",
         "is_following_me": r["id"] in followed_ids,
     } for r in rows]
@@ -1315,7 +1334,7 @@ def artwork_json(artwork_id):
 def artist_public(user_id):
     db = get_db()
     row = db.execute(
-        "SELECT id, name, avatar_url, banner_url, bio, role "
+        "SELECT id, name, avatar_url, banner_url, bio, has_subscription, role "
         "FROM users WHERE id=?", (user_id,)
     ).fetchone()
     if not row:
@@ -1331,6 +1350,7 @@ def artist_public(user_id):
         "avatar_url": row["avatar_url"] or "",
         "banner_url": row["banner_url"] or "",
         "bio": row["bio"] or "",
+        "has_subscription": bool(row["has_subscription"]),
         "is_admin": row["role"] == "admin",
     }
     me = session.get("user_id")
@@ -1450,6 +1470,22 @@ def learn_delete(material_id):
 
 
 # ==================== Админ ====================
+@app.route("/admin/user/<int:user_id>/toggle-subscription", methods=["POST"])
+@admin_required
+def admin_toggle_subscription(user_id):
+    db = get_db()
+    row = db.execute(
+        "SELECT has_subscription FROM users WHERE id=?", (user_id,)
+    ).fetchone()
+    if not row:
+        return jsonify({"ok": False, "error": "not_found"}), 404
+    new_value = 0 if row["has_subscription"] else 1
+    db.execute("UPDATE users SET has_subscription=? WHERE id=?",
+               (new_value, user_id))
+    db.commit()
+    return jsonify({"ok": True, "has_subscription": bool(new_value)})
+
+
 @app.route("/admin/user/<int:user_id>/clear-avatar", methods=["POST"])
 @admin_required
 def admin_clear_avatar(user_id):

@@ -21,6 +21,7 @@
             <h1 class="profile-name">
                 {{ current_user.name }}
                 {% if current_user.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
+                {% if current_user.has_subscription %}<span class="badge-pikme">pikme</span>{% endif %}
             </h1>
             <div class="profile-stats">
                 <span>{{ current_user.email }}</span>
@@ -48,10 +49,10 @@
 </section>
 
 {% if current_user.bio %}
-  <div class="profile-bio-card">
+<div class="profile-bio-card">
     <div class="profile-bio-label">О себе</div>
     <p class="profile-bio">{{ current_user.bio }}</p>
-  </div>
+</div>
 {% endif %}
 
 <div class="profile-layout">
@@ -122,6 +123,8 @@
 
         <section class="panel">
             <h2 class="panel-title">Баннер профиля</h2>
+
+            {% if current_user.has_subscription %}
             <form id="bannerForm" action="{{ url_for('profile_banner') }}"
                   method="post" enctype="multipart/form-data" class="form-inline">
                 <label class="field">
@@ -130,6 +133,15 @@
                 </label>
                 <button type="submit" class="btn btn-primary">Загрузить</button>
             </form>
+            {% else %}
+            <div class="pikme-lock">
+                <div class="pikme-lock-icon">💎</div>
+                <div class="pikme-lock-text">
+                    <div class="pikme-lock-title">Только для Pikme+</div>
+                    <p>Смена баннера профиля доступна пользователям с подпиской <b>Pikme+</b>.</p>
+                </div>
+            </div>
+            {% endif %}
         </section>
 
     </aside>

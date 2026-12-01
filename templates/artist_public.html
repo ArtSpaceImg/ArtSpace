@@ -20,6 +20,7 @@
             <h1 class="profile-name">
                 {{ artist.name }}
                 {% if artist.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
+                {% if artist.has_subscription %}<span class="badge-pikme">pikme</span>{% endif %}
                 {% if is_following %}<span class="badge badge-following">✓ Вы подписаны</span>{% endif %}
             </h1>
             <div class="profile-stats">
@@ -51,6 +52,15 @@
             {% endif %}
 
             {% if current_user.is_admin %}
+            <button type="button" class="btn btn-ghost btn-sm"
+                    data-action="admin-toggle-subscription"
+                    data-user-id="{{ artist.id }}"
+                    data-has-sub="{{ '1' if artist.has_subscription else '0' }}">
+                {{ 'Отключить Pikme+' if artist.has_subscription else 'Включить Pikme+' }}
+            </button>
+            {% endif %}
+
+            {% if current_user.is_admin %}
             {% if artist.avatar_url %}
             <button type="button" class="btn btn-ghost btn-sm"
                     data-action="admin-clear-avatar"
@@ -69,10 +79,10 @@
 </section>
 
 {% if artist.bio %}
-  <div class="profile-bio-card">
+<div class="profile-bio-card">
     <div class="profile-bio-label">О себе</div>
     <p class="profile-bio">{{ artist.bio }}</p>
-  </div>
+</div>
 {% endif %}
 
 <section class="feed">
