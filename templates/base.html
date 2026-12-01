@@ -1,115 +1,185 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}ArtSpace — сообщество художников{% endblock %}</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}ArtSpace — сообщество художников{% endblock %}</title>
 
-<script>
-  (function () {
-    try {
-      var saved = localStorage.getItem('artspace-theme');
-      var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      var theme = saved || (prefersDark ? 'dark' : 'light');
-      document.documentElement.setAttribute('data-theme', theme);
-    } catch (e) {}
-  })();
-</script>
+    <script>
+        (function () {
+          try {
+            var saved = localStorage.getItem('artspace-theme');
+            var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            var theme = saved || (prefersDark ? 'dark' : 'light');
+            document.documentElement.setAttribute('data-theme', theme);
+          } catch (e) {}
+        })();
+    </script>
 
-<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
 
 <header class="nav">
-  <div class="nav-inner">
-    <a href="{{ url_for('index') }}" class="logo" title="ArtSpace">
-      <img src="{{ url_for('static', filename='img/logo.png') }}"
-           alt="ArtSpace" class="logo-img"
-           onerror="this.style.display='none';this.nextElementSibling.style.display='grid';">
-      <span class="logo-mark" style="display:none;">◈</span>
-    </a>
+    <div class="nav-inner">
+        <a href="{{ url_for('index') }}" class="logo" title="ArtSpace">
+            <img src="{{ url_for('static', filename='img/logo.png') }}"
+                 alt="ArtSpace" class="logo-img"
+                 onerror="this.style.display='none';this.nextElementSibling.style.display='grid';">
+            <span class="logo-mark" style="display:none;">◈</span>
+        </a>
 
-    <nav class="nav-links">
-      <a href="{{ url_for('index') }}"
-         class="{{ 'active' if request.endpoint == 'index' }}">Лента</a>
-      <a href="{{ url_for('artists') }}"
-         class="{{ 'active' if request.endpoint in ('artists', 'artist_public') }}">Художники</a>
-      <a href="{{ url_for('learn') }}"
-         class="{{ 'active' if request.endpoint == 'learn' }}">Обучение</a>
-    </nav>
+        <nav class="nav-links">
+            <a href="{{ url_for('index') }}"
+               class="{{ 'active' if request.endpoint == 'index' }}">Лента</a>
+            <a href="{{ url_for('artists') }}"
+               class="{{ 'active' if request.endpoint in ('artists', 'artist_public') }}">Художники</a>
+            <a href="{{ url_for('learn') }}"
+               class="{{ 'active' if request.endpoint == 'learn' }}">Обучение</a>
+        </nav>
 
-    <form class="search" action="{{ url_for('index') }}" method="get">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-           stroke-width="2.2" stroke-linecap="round">
-        <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
-      </svg>
-      <input type="search" name="q" value="{{ request.args.get('q', '') }}"
-             placeholder="Поиск работ, авторов, тегов…" autocomplete="off">
-    </form>
+        <form class="search" action="{{ url_for('index') }}" method="get">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2.2" stroke-linecap="round">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="m20 20-3.5-3.5"/>
+            </svg>
+            <input type="search" name="q" value="{{ request.args.get('q', '') }}"
+                   placeholder="Поиск работ, авторов, тегов…" autocomplete="off">
+        </form>
 
-    {% if current_user.is_authenticated %}
-      <a href="{{ url_for('upload') }}" class="btn btn-primary">+ Работа</a>
-    {% endif %}
+        {% if current_user.is_authenticated %}
+        <a href="{{ url_for('upload') }}" class="btn btn-primary">+ Работа</a>
+        {% endif %}
 
-    <button class="theme-toggle" id="themeToggle" type="button"
-            title="Переключить тему" aria-label="Переключить тему">
-      <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none"
-           stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="4.2"/>
-        <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2
+        <button class="theme-toggle" id="themeToggle" type="button"
+                title="Переключить тему" aria-label="Переключить тему">
+            <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none"
+                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="4.2"/>
+                <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2
                  M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6
                  M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/>
-      </svg>
-      <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none"
-           stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M20.5 14.3A8.5 8.5 0 0 1 9.7 3.5a8.6 8.6 0 1 0 10.8 10.8z"/>
-      </svg>
-    </button>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none"
+                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20.5 14.3A8.5 8.5 0 0 1 9.7 3.5a8.6 8.6 0 1 0 10.8 10.8z"/>
+            </svg>
+        </button>
 
-    {% if current_user.is_authenticated %}
-      <a href="{{ url_for('profile') }}" class="avatar avatar-btn"
-         title="Мой профиль — {{ current_user.name }}"
-         style="--h: {{ current_user.name|hue }}">
-        {% if current_user.avatar_url %}
-          <img src="{{ current_user.avatar_url }}" alt="{{ current_user.name }}" class="avatar-img">
+        {% if current_user.is_authenticated %}
+        <a href="{{ url_for('profile') }}" class="avatar avatar-btn"
+           title="Мой профиль — {{ current_user.name }}"
+           style="--h: {{ current_user.name|hue }}">
+            {% if current_user.avatar_url %}
+            <img src="{{ current_user.avatar_url }}" alt="{{ current_user.name }}" class="avatar-img">
+            {% else %}
+            {{ current_user.name|initial }}
+            {% endif %}
+        </a>
+        <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm"
+           data-action="logout" data-confirm="1">Выйти</a>
         {% else %}
-          {{ current_user.name|initial }}
+        <a href="{{ url_for('login') }}" class="btn btn-ghost btn-sm">Войти</a>
+        <a href="{{ url_for('register') }}" class="btn btn-primary btn-sm">Регистрация</a>
         {% endif %}
-      </a>
-      <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm"
-         data-action="logout" data-confirm="1">Выйти</a>
-    {% else %}
-      <a href="{{ url_for('login') }}" class="btn btn-ghost btn-sm">Войти</a>
-      <a href="{{ url_for('register') }}" class="btn btn-primary btn-sm">Регистрация</a>
-    {% endif %}
-  </div>
+    </div>
 </header>
 
 <main class="wrap">
-  {% block content %}{% endblock %}
+    {% block content %}{% endblock %}
 </main>
 
 <!-- Модальное окно подтверждения -->
 <div class="modal" id="confirmModal" hidden>
-  <div class="modal-backdrop" data-modal-close></div>
-  <div class="modal-card" role="dialog" aria-modal="true"
-       aria-labelledby="confirmTitle">
-    <h2 id="confirmTitle">Подтверждение</h2>
-    <p id="confirmText" class="modal-text"></p>
-    <div class="modal-actions">
-      <button type="button" class="btn btn-ghost" data-modal-close>Отмена</button>
-      <button type="button" class="btn btn-primary" id="confirmOk">Подтвердить</button>
+    <div class="modal-backdrop" data-modal-close></div>
+    <div class="modal-card" role="dialog" aria-modal="true"
+         aria-labelledby="confirmTitle">
+        <h2 id="confirmTitle">Подтверждение</h2>
+        <p id="confirmText" class="modal-text"></p>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" data-modal-close>Отмена</button>
+            <button type="button" class="btn btn-primary" id="confirmOk">Подтвердить</button>
+        </div>
     </div>
-  </div>
 </div>
+<div class="lightbox" id="lightbox" hidden aria-hidden="true">
+    <div class="lightbox-backdrop" data-lb-close></div>
 
+    <div class="lightbox-stage">
+        <button class="lb-close" data-lb-close type="button" title="Закрыть (Esc)">×</button>
+
+        <div class="lb-image-wrap">
+            <button class="lb-btn lb-prev" data-lb-prev type="button" title="Предыдущая (←)">‹</button>
+            <img class="lb-image" id="lbImage" alt="">
+            <button class="lb-btn lb-next" data-lb-next type="button" title="Следующая (→)">›</button>
+        </div>
+
+        <aside class="lb-panel">
+            <div class="lb-author">
+                <a class="lb-author-link" id="lbAuthorLink" href="#">
+                    <div class="avatar" id="lbAuthorAvatar"></div>
+                    <div class="lb-author-meta">
+                        <div class="lb-author-name" id="lbAuthorName"></div>
+                        <div class="meta" id="lbMeta"></div>
+                    </div>
+                </a>
+            </div>
+
+            <h2 class="lb-title" id="lbTitle"></h2>
+            <div class="tags" id="lbTags"></div>
+
+            <div class="lb-actions">
+                <button class="action-btn like" id="lbLike" type="button">
+          <span class="ico">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none"
+                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.8z"/>
+            </svg>
+          </span>
+                    <span class="count" id="lbLikeCount">0</span>
+                </button>
+                <button class="action-btn" id="lbCommentFocus" type="button">
+          <span class="ico">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none"
+                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.3 9.3 0 0 1-4-.9L3 21l1.9-4.6A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z"/>
+            </svg>
+          </span>
+                    <span class="count" id="lbCommentCount">0</span>
+                </button>
+            </div>
+
+            <div class="comments lb-comments" id="lbComments"></div>
+
+            {% if current_user.is_authenticated %}
+            <form class="comment-form" id="lbCommentForm">
+                <input class="comment-input" type="text" id="lbCommentInput"
+                       placeholder="Ваш комментарий…" maxlength="400" autocomplete="off">
+                <button class="send" type="submit" title="Отправить">
+            <span class="ico">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none"
+                   stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 2 11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>
+              </svg>
+            </span>
+                </button>
+            </form>
+            {% else %}
+            <div class="comment-login-hint">
+                <a href="{{ url_for('login') }}">Войдите</a>, чтобы лайкать и комментировать.
+            </div>
+            {% endif %}
+        </aside>
+    </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
-  window.ARTSPACE = {
-    user: {{ (current_user.name if current_user.is_authenticated else 'Гость')|tojson }},
-    isAdmin: {{ 'true' if current_user.is_admin else 'false' }}
-  };
+    window.ARTSPACE = {
+      user: {{ (current_user.name if current_user.is_authenticated else 'Гость')|tojson }},
+      isAdmin: {{ 'true' if current_user.is_admin else 'false' }}
+    };
 </script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>

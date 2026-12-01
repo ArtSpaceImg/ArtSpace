@@ -398,7 +398,8 @@ def _allowed(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXT
 
 
-def fetch_artworks(user_id=None, sort="new", q="", author_id=None, feed="all"):
+def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
+                   feed="all", artwork_id=None):
     db = get_db()
     order = ("likes_count DESC, a.created_at DESC" if sort == "popular"
              else "a.created_at DESC")
@@ -408,20 +409,30 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None, feed="all"):
         "FROM artworks a JOIN users u ON u.id = a.user_id"
     )
     where, params = [], []
+
     if q:
         where.append("(a.title LIKE ? OR a.tags LIKE ? OR u.name LIKE ?)")
         like = f"%{q}%"
         params += [like, like, like]
+
     if author_id:
         where.append("a.user_id = ?")
         params.append(author_id)
+
     if feed == "following" and user_id:
         where.append(
             "a.user_id IN (SELECT following_id FROM follows WHERE follower_id = ?)"
         )
         params.append(user_id)
+
+    # >>> ВАЖНО: именно этот блок отвечает за «показать одну конкретную работу» <<<
+    if artwork_id:
+        where.append("a.id = ?")
+        params.append(artwork_id)
+
     if where:
         sql += " WHERE " + " AND ".join(where)
+
     sql += f" ORDER BY {order}"
 
     rows = db.execute(sql, params).fetchall()
@@ -429,14 +440,14 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None, feed="all"):
     liked_ids = set()
     if user_id:
         for r in db.execute(
-                "SELECT artwork_id FROM likes WHERE user_id = ?", (user_id,)
+            "SELECT artwork_id FROM likes WHERE user_id = ?", (user_id,)
         ).fetchall():
             liked_ids.add(r["artwork_id"])
 
     followed_author_ids = set()
     if user_id:
         for r in db.execute(
-                "SELECT following_id FROM follows WHERE follower_id = ?", (user_id,)
+            "SELECT following_id FROM follows WHERE follower_id = ?", (user_id,)
         ).fetchall():
             followed_author_ids.add(r["following_id"])
 
@@ -451,26 +462,26 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None, feed="all"):
         ).fetchall()
 
         result.append({
-            "id": row["id"],
-            "user_id": row["user_id"],
-            "author_id": row["user_id"],
-            "author_name": row["author_name"],
+            "id":            row["id"],
+            "user_id":       row["user_id"],
+            "author_id":     row["user_id"],
+            "author_name":   row["author_name"],
             "author_avatar": row["author_avatar"] or "",
-            "title": row["title"],
-            "tags": [t.strip() for t in (row["tags"] or "").split(",") if t.strip()],
-            "image": row["image"],
-            "likes": row["likes_count"],
-            "liked_by_me": row["id"] in liked_ids,
+            "title":         row["title"],
+            "tags":          [t.strip() for t in (row["tags"] or "").split(",") if t.strip()],
+            "image":         row["image"],
+            "likes":         row["likes_count"],
+            "liked_by_me":   row["id"] in liked_ids,
             "author_is_followed_by_me": (row["user_id"] in followed_author_ids
                                          and row["user_id"] != user_id),
-            "created_at": row["created_at"],
+            "created_at":    row["created_at"],
             "comments": [{
-                "id": c["id"],
-                "author_id": c["user_id"],
-                "author_name": c["author_name"],
+                "id":            c["id"],
+                "author_id":     c["user_id"],
+                "author_name":   c["author_name"],
                 "author_avatar": c["author_avatar"] or "",
-                "text": c["text"],
-                "created_at": c["created_at"],
+                "text":          c["text"],
+                "created_at":    c["created_at"],
             } for c in comments],
         })
     return result
@@ -1060,6 +1071,13 @@ def artists():
     } for r in rows]
     return render_template("artists.html", artists=artists_list)
 
+
+@app.route("/artwork/<int:artwork_id>")
+def artwork_json(artwork_id):
+    arts = fetch_artworks(artwork_id=artwork_id)
+    if not arts:
+        return jsonify({"ok": False, "error": "not_found"}), 404
+    return jsonify({"ok": True, "artwork": arts[0]})
 
 @app.route("/artist/<int:user_id>")
 def artist_public(user_id):

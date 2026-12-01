@@ -1020,3 +1020,167 @@ img{ max-width:100%; display:block; }
     font-size:13px;
   }
 }
+
+/* =========================================================
+   Лайтбокс (просмотр работы)
+   ========================================================= */
+.art-wrap{ cursor:zoom-in; }
+
+.lightbox{
+  position:fixed; inset:0; z-index:250;
+  display:flex; align-items:center; justify-content:center;
+  padding:24px;
+}
+.lightbox[hidden]{ display:none; }
+
+.lightbox-backdrop{
+  position:absolute; inset:0;
+  background:rgba(15,17,21,.88);
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+  animation:fade .2s ease;
+}
+
+.lightbox-stage{
+  position:relative; z-index:1;
+  display:grid;
+  grid-template-columns:minmax(0, 1fr) 380px;
+  width:min(1280px, 100%);
+  height:min(85vh, 860px);
+  background:var(--bg-card);
+  border-radius:var(--radius);
+  overflow:hidden;
+  box-shadow:0 40px 80px -30px rgba(0,0,0,.65);
+  animation:rise .22s ease both;
+}
+
+/* -------- Левая часть: изображение -------- */
+.lb-image-wrap{
+  position:relative;
+  background:#0a0b0f;
+  display:flex; align-items:center; justify-content:center;
+  overflow:hidden;
+  min-height:0; min-width:0;
+}
+.lb-image{
+  max-width:100%; max-height:100%;
+  object-fit:contain; display:block;
+  user-select:none; -webkit-user-drag:none;
+  opacity:0;
+  transition:opacity .2s ease;
+}
+.lb-image.loaded{ opacity:1; }
+
+/* -------- Кнопки навигации / закрытия -------- */
+.lb-btn, .lb-close{
+  position:absolute;
+  z-index:3;
+  width:44px; height:44px;
+  border-radius:50%;
+  border:1px solid rgba(255,255,255,.22);
+  background:rgba(20,22,28,.55);
+  color:#fff;
+  cursor:pointer;
+  display:grid; place-items:center;
+  font-size:26px; line-height:1;
+  font-family:inherit;
+  transition:background .15s, transform .15s;
+}
+.lb-btn:hover, .lb-close:hover{
+  background:rgba(20,22,28,.85);
+  transform:scale(1.06);
+}
+.lb-prev{ left:16px; top:50%; margin-top:-22px; }
+.lb-next{ right:16px; top:50%; margin-top:-22px; }
+.lb-close{ top:12px; right:12px; }
+
+/* -------- Правая панель -------- */
+.lb-panel{
+  padding:20px;
+  display:flex; flex-direction:column; gap:14px;
+  overflow-y:auto;
+  background:var(--bg-card);
+  border-left:1px solid var(--border);
+  min-width:0;
+}
+.lb-panel::-webkit-scrollbar{ width:6px; }
+.lb-panel::-webkit-scrollbar-thumb{
+  background:var(--scroll-thumb); border-radius:99px;
+}
+
+.lb-author{ display:flex; align-items:center; gap:10px; }
+.lb-author-meta{ min-width:0; }
+.lb-author-name{ font-weight:700; font-size:14px; line-height:1.25; }
+.lb-title{
+  margin:0; font-size:18px; font-weight:800;
+  letter-spacing:-.2px; line-height:1.3;
+  word-wrap:break-word; overflow-wrap:anywhere;
+}
+
+.lb-actions{ display:flex; gap:8px; flex-wrap:wrap; }
+
+.lb-comments{
+  flex:1;
+  min-height:80px;
+  max-height:none;
+  padding-top:12px;
+  border-top:1px solid var(--border);
+}
+
+/* -------- Адаптив -------- */
+@media (max-width: 900px){
+  .lightbox{ padding:0; }
+  .lightbox-stage{
+    grid-template-columns:1fr;
+    grid-template-rows:1fr minmax(0, 45vh);
+    width:100%; height:100%;
+    max-height:100vh;
+    border-radius:0;
+  }
+  .lb-panel{
+    border-left:0;
+    border-top:1px solid var(--border);
+    padding:16px;
+  }
+  .lb-prev{ left:8px; }
+  .lb-next{ right:8px; }
+  .lb-close{ top:8px; right:8px; }
+  .lb-title{ font-size:16px; }
+}
+
+/* =========================================================
+   Лайтбокс: ссылка автора (без сдвигов)
+   ========================================================= */
+.lb-author-link{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  color:inherit;
+  text-decoration:none;
+  min-width:0;
+  width:100%;
+  border-radius:10px;
+  transition:background-color .15s;
+}
+.lb-author-link:hover{
+  background:var(--bg-soft-2);
+  /* подсветка только за счёт фона, без сдвигов */
+}
+.lb-author-link:hover .lb-author-name{
+  color:var(--accent);
+}
+.lb-author-link:hover .avatar{
+  box-shadow:0 0 0 3px var(--accent-soft);
+}
+.lb-author-link .avatar{
+  box-shadow:0 0 0 0 transparent;
+  transition:box-shadow .15s;
+}
+.lb-author-name{
+  transition:color .15s;
+}
+
+/* На всякий случай: если в теме остались глобальные стили для a */
+.lb-author-link *{
+  text-decoration:none;
+}
