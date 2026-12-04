@@ -2,7 +2,8 @@
 {% block title %}{{ artist.name }} — ArtSpace{% endblock %}
 
 {% block content %}
-<section class="profile-hero">
+<section class="profile-hero {% if artist.nameplate %}pikme-row {{ artist.nameplate }}{% endif %}"
+         style="padding: 12px; margin: -12px -12px 24px;">
     <div class="banner"
          {% if artist.banner_url %}style="background-image:url('{{ artist.banner_url }}')" {% endif %}>
     </div>
@@ -18,7 +19,8 @@
 
         <div class="profile-meta">
             <h1 class="profile-name">
-                {{ artist.name }}
+                <span {% if artist.name_color %} style="color:{{ artist.name_color }}" {% endif %}>{{ artist.name
+                }}</span>
                 {% if artist.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
                 {% if artist.has_subscription %}<span class="badge-pikme">pikme</span>{% endif %}
                 {% if is_following %}<span class="badge badge-following">✓ Вы подписаны</span>{% endif %}

@@ -46,7 +46,7 @@ SMTP_USER = os.environ.get("SMTP_USER", "").strip()
 SMTP_PASS = os.environ.get("SMTP_PASS", "").strip()
 SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER or "noreply@artspace.local")
 
-PUBLIC_URL   = os.environ.get("PUBLIC_URL", "").rstrip("/")
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 
 if SMTP_HOST and not SMTP_USER:
     print("[warn] SMTP_HOST задан, но SMTP_USER пуст — письма не будут отправляться")
@@ -70,6 +70,17 @@ def _preset_avatar(hue: int) -> str:
 
 
 AVATAR_PRESETS = [_preset_avatar(h) for h in (250, 275, 300, 325, 205, 180, 20, 60)]
+
+NAME_COLORS = [
+    "#ff5c8a",  # rose
+    "#a485ff",  # lavender
+    "#4ab5ff",  # blue
+    "#4ade80",  # green
+    "#ff9d5c",  # orange
+    "#ff5c5c",  # red
+    "#2dd4bf",  # teal
+    "#f5b93a",  # gold
+]
 
 
 # ==================== База данных ====================
@@ -98,6 +109,8 @@ CREATE TABLE IF NOT EXISTS users (
     banner_url          TEXT NOT NULL DEFAULT '',
     bio                 TEXT NOT NULL DEFAULT '',
     has_subscription    INTEGER NOT NULL DEFAULT 0,
+    name_color          TEXT NOT NULL DEFAULT '',
+    nameplate           TEXT NOT NULL DEFAULT '',
     role                TEXT NOT NULL DEFAULT 'user',
     verified            INTEGER NOT NULL DEFAULT 0,
     verify_code         TEXT NOT NULL DEFAULT '',
@@ -169,6 +182,7 @@ CREATE TABLE IF NOT EXISTS materials (
     title       TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     image       TEXT NOT NULL DEFAULT '',
+    is_premium  INTEGER NOT NULL DEFAULT 0,
     link        TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -221,9 +235,12 @@ def init_db():
 
     db = sqlite3.connect(DB_PATH)
     db.executescript(SCHEMA)
-    _add_column_if_missing(db, "users",    "bio",         "TEXT NOT NULL DEFAULT ''")
+    _add_column_if_missing(db, "users", "bio", "TEXT NOT NULL DEFAULT ''")
     _add_column_if_missing(db, "artworks", "description", "TEXT NOT NULL DEFAULT ''")
     _add_column_if_missing(db, "users", "has_subscription", "INTEGER NOT NULL DEFAULT 0")
+    _add_column_if_missing(db, "users", "name_color", "TEXT NOT NULL DEFAULT ''")
+    _add_column_if_missing(db, "users", "nameplate", "TEXT NOT NULL DEFAULT ''")
+    _add_column_if_missing(db, "materials", "is_premium", "INTEGER NOT NULL DEFAULT 0")
     # Backfill: у старых работ ещё нет записей в artwork_images
     db.execute("""
         INSERT INTO artwork_images (artwork_id, url, position)
@@ -243,17 +260,17 @@ def init_db():
 def _seed(db):
     now = datetime.utcnow()
     demo = [
-        ("Алиса Ветрова",  "alice@artspace.local", "password123",
+        ("Алиса Ветрова", "alice@artspace.local", "password123",
          "Цифровая художница. Люблю неон, городские огни и киберпанк."),
-        ("Марк Дюбов",     "mark@artspace.local",  "password123",
+        ("Марк Дюбов", "mark@artspace.local", "password123",
          "Акварельные пейзажи и тихие лесные сцены."),
         ("Ирина Соколова", "irina@artspace.local", "password123",
          "Портреты маслом. Ищу характер в каждом лице."),
-        ("Дан Ким",        "dan@artspace.local",   "password123",
+        ("Дан Ким", "dan@artspace.local", "password123",
          "Иллюстратор, работаю с фэнтези и морскими сюжетами."),
-        ("Лена Райт",      "lena@artspace.local",  "password123",
+        ("Лена Райт", "lena@artspace.local", "password123",
          "Минимализм, геометрия, абстракция."),
-        ("Олег Тень",      "oleg@artspace.local",  "password123",
+        ("Олег Тень", "oleg@artspace.local", "password123",
          "Космическая фантастика, существа и миры за пределами."),
     ]
 
@@ -277,20 +294,20 @@ def _seed(db):
     demos = [
         (0, "Неоновый город", "digital, неон, город", 2,
          "Ночной мегаполис в отражениях дождя. Смешение традиционной живописи и цифровых техник."),
-        (1, "Тихий лес",       "акварель, природа",    7,
+        (1, "Тихий лес", "акварель, природа", 7,
          "Утро в лесу, когда туман ещё не рассеялся. Акварель по-мокрому."),
-        (2, "Портрет №4",      "портрет, масло",      14,
+        (2, "Портрет №4", "портрет, масло", 14,
          "Эксперимент с освещением и текстурой кожи. Три сеанса позирования."),
-        (3, "Сны о море",      "иллюстрация, море",   26,
+        (3, "Сны о море", "иллюстрация, море", 26,
          "Серия иллюстраций о путешествии во сне."),
-        (4, "Геометрия утра",  "абстракция, минимализм", 40,
+        (4, "Геометрия утра", "абстракция, минимализм", 40,
          "Формы и линии, навеянные утренним светом."),
-        (5, "Космический кит", "фэнтези, космос",     61,
+        (5, "Космический кит", "фэнтези, космос", 61,
          "Гигантский кит, плывущий сквозь туманность. Смешанная техника."),
     ]
     art_ids = []
     for i, (u, title, tags, hours, description) in enumerate(demos):
-        created   = (now - timedelta(hours=hours)).isoformat()
+        created = (now - timedelta(hours=hours)).isoformat()
         image_url = _make_art(i)
         cur = db.execute(
             "INSERT INTO artworks (user_id, title, tags, image, description, created_at) "
@@ -358,6 +375,8 @@ class AnonymousUser:
     banner_url = ""
     bio = ""
     has_subscription = False
+    name_color = ""
+    nameplate = ""
     role = "guest"
     is_authenticated = False
     is_admin = False
@@ -372,6 +391,8 @@ class AuthUser:
         self.banner_url = row["banner_url"] or ""
         self.bio = row["bio"] or ""
         self.has_subscription = bool(row["has_subscription"])
+        self.name_color = row["name_color"] or ""
+        self.nameplate = row["nameplate"] or ""
         self.role = row["role"]
         self.is_authenticated = True
 
@@ -387,14 +408,18 @@ def inject_user():
     if uid:
         row = get_db().execute(
             "SELECT id, name, email, avatar_url, banner_url, bio, "
-            "       has_subscription, role "
+            "       has_subscription, name_color, nameplate, role "
             "FROM users WHERE id = ?", (uid,)
         ).fetchone()
         if row:
             user = AuthUser(row)
         else:
             session.clear()
-    return {"current_user": user, "avatar_presets": AVATAR_PRESETS}
+    return {
+        "current_user": user,
+        "avatar_presets": AVATAR_PRESETS,
+        "name_colors": NAME_COLORS,
+    }
 
 
 # ==================== Декораторы ====================
@@ -466,6 +491,7 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
     sql = (
         "SELECT a.*, u.name AS author_name, u.avatar_url AS author_avatar, "
         "u.has_subscription AS author_has_subscription, "
+        "u.name_color AS author_name_color, u.nameplate AS author_nameplate, "
         "(SELECT COUNT(*) FROM likes WHERE artwork_id = a.id) AS likes_count "
         "FROM artworks a JOIN users u ON u.id = a.user_id"
     )
@@ -516,7 +542,8 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
     for row in rows:
         comments = db.execute(
             "SELECT c.id, c.user_id, c.text, c.created_at, "
-            "       u.name AS author_name, u.avatar_url AS author_avatar "
+            "       u.name AS author_name, u.avatar_url AS author_avatar, "
+            "       u.has_subscription, u.name_color, u.nameplate "
             "FROM comments c JOIN users u ON u.id = c.user_id "
             "WHERE c.artwork_id = ? ORDER BY c.created_at ASC",
             (row["id"],)
@@ -544,6 +571,11 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
             "author_is_followed_by_me": (row["user_id"] in followed_author_ids
                                          and row["user_id"] != user_id),
             "author_has_subscription": bool(row["author_has_subscription"]),
+            "author_name_color": (
+                (row["author_name_color"] or "")
+                if row["author_has_subscription"] else ""
+            ),
+            "author_nameplate": (row["author_nameplate"] or "") if row["author_has_subscription"] else "",
             "created_at": row["created_at"],
             "comments": [{
                 "id": c["id"],
@@ -552,6 +584,9 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
                 "author_avatar": c["author_avatar"] or "",
                 "text": c["text"],
                 "created_at": c["created_at"],
+                "author_has_subscription": bool(c["has_subscription"]),
+                "author_name_color": (c["name_color"] or "") if c["has_subscription"] else "",
+                "author_nameplate": (c["nameplate"] or "") if c["has_subscription"] else "",
             } for c in comments],
         })
     return result
@@ -734,8 +769,8 @@ def _send_new_artwork_email(to_email, author_name, artwork_title,
 
     msg = EmailMessage()
     msg["Subject"] = f"{author_name} опубликовал(а) новую работу — «{artwork_title}»"
-    msg["From"]    = SMTP_FROM
-    msg["To"]      = to_email
+    msg["From"] = SMTP_FROM
+    msg["To"] = to_email
 
     desc_short = (description or "").strip()
     if len(desc_short) > 300:
@@ -808,7 +843,9 @@ def _send_new_artwork_email(to_email, author_name, artwork_title,
                 s.send_message(msg)
         else:
             with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
-                s.ehlo(); s.starttls(); s.ehlo()
+                s.ehlo();
+                s.starttls();
+                s.ehlo()
                 s.login(SMTP_USER, SMTP_PASS)
                 s.send_message(msg)
         print(f"[email] Уведомление о новой работе → {to_email}")
@@ -825,6 +862,7 @@ def _notify_followers(artwork_url, author_id, author_name, title,
     `artwork_url` уже собран в request-контексте (см. /upload),
     поэтому внутри потока нам не нужен app/request context.
     """
+
     def worker():
         try:
             db = sqlite3.connect(DB_PATH)
@@ -978,10 +1016,10 @@ def upload():
         "SELECT has_subscription FROM users WHERE id=?",
         (session["user_id"],)
     ).fetchone()
-    max_files = 4 if (user_row and user_row["has_subscription"]) else 1
+    max_files = 6 if (user_row and user_row["has_subscription"]) else 2
 
-    title     = (request.form.get("title") or "").strip()[:80]
-    tags_raw  = (request.form.get("tags") or "").strip()
+    title = (request.form.get("title") or "").strip()[:80]
+    tags_raw = (request.form.get("tags") or "").strip()
     description = (request.form.get("description") or "").strip()[:1000]
     url_input = (request.form.get("url") or "").strip()
     files = request.files.getlist("files")[:max_files]
@@ -993,7 +1031,7 @@ def upload():
     image_urls = []
     for f in files:
         if f and f.filename and _allowed(f.filename):
-            ext   = f.filename.rsplit(".", 1)[1].lower()
+            ext = f.filename.rsplit(".", 1)[1].lower()
             fname = f"{uuid.uuid4().hex}.{ext}"
             f.save(os.path.join(UPLOAD_DIR, secure_filename(fname)))
             image_urls.append(url_for("static", filename=f"uploads/{fname}"))
@@ -1147,12 +1185,20 @@ def comment(artwork_id):
     )
     db.commit()
 
-    row = db.execute("SELECT name FROM users WHERE id=?", (uid,)).fetchone()
+    row = db.execute(
+        "SELECT name, avatar_url, has_subscription, name_color, nameplate "
+        "FROM users WHERE id=?", (uid,)
+    ).fetchone()
+
     return jsonify({
         "ok": True,
         "comment": {
             "id": cur.lastrowid,
             "author": row["name"],
+            "avatar_url": row["avatar_url"] or "",
+            "has_subscription": bool(row["has_subscription"]),
+            "name_color": (row["name_color"] or "") if row["has_subscription"] else "",
+            "nameplate": (row["nameplate"] or "") if row["has_subscription"] else "",
             "text": text,
             "created_at": created,
         }
@@ -1220,7 +1266,7 @@ def profile():
 @login_required
 def profile_update():
     name = (request.form.get("name") or "").strip()[:40]
-    bio  = (request.form.get("bio") or "").strip()[:500]
+    bio = (request.form.get("bio") or "").strip()[:500]
     if not name:
         flash("Имя обязательно.")
         return redirect(url_for("profile"))
@@ -1281,12 +1327,54 @@ def profile_banner():
     return jsonify({"ok": True, "url": url})
 
 
+@app.route("/profile/name-color", methods=["POST"])
+@login_required
+def profile_name_color():
+    uid = session["user_id"]
+    db = get_db()
+    row = db.execute(
+        "SELECT has_subscription FROM users WHERE id=?", (uid,)
+    ).fetchone()
+    if not row or not row["has_subscription"]:
+        return jsonify({"ok": False, "error": "subscription_required"}), 403
+
+    data = request.get_json(silent=True) or {}
+    color = (data.get("color") or "").strip()
+    if color and color not in NAME_COLORS:
+        return jsonify({"ok": False, "error": "invalid_color"}), 400
+
+    db.execute("UPDATE users SET name_color=? WHERE id=?", (color, uid))
+    db.commit()
+    return jsonify({"ok": True, "color": color})
+
+
+@app.route("/profile/nameplate", methods=["POST"])
+@login_required
+def profile_nameplate():
+    uid = session["user_id"]
+    db = get_db()
+    row = db.execute("SELECT has_subscription FROM users WHERE id=?", (uid,)).fetchone()
+    if not row or not row["has_subscription"]:
+        return jsonify({"ok": False, "error": "subscription_required"}), 403
+
+    data = request.get_json(silent=True) or {}
+    plate = (data.get("plate") or "").strip()
+    # Допустимые классы: plate-1 ... plate-12 или пусто
+    if plate and not (plate.startswith("plate-") and 1 <= int(plate.split("-")[1]) <= 12):
+        return jsonify({"ok": False, "error": "invalid_plate"}), 400
+
+    db.execute("UPDATE users SET nameplate=? WHERE id=?", (plate, uid))
+    db.commit()
+    return jsonify({"ok": True, "plate": plate})
+
+
 # ==================== Художники ====================
 @app.route("/artists")
 def artists():
     db = get_db()
     rows = db.execute("""
-        SELECT u.id, u.name, u.avatar_url, u.role, u.has_subscription,
+        SELECT u.id, u.name, u.avatar_url, u.role,
+               u.has_subscription, u.name_color, u.nameplate,
                COUNT(DISTINCT a.id) AS artworks_count,
                COALESCE((
                    SELECT COUNT(*) FROM likes l
@@ -1316,6 +1404,8 @@ def artists():
         "likes_total": r["likes_total"],
         "followers_count": r["followers_count"],
         "has_subscription": bool(r["has_subscription"]),
+        "name_color": (r["name_color"] or "") if r["has_subscription"] else "",
+        "nameplate": (r["nameplate"] or "") if r["has_subscription"] else "",
         "is_admin": r["role"] == "admin",
         "is_following_me": r["id"] in followed_ids,
     } for r in rows]
@@ -1334,7 +1424,8 @@ def artwork_json(artwork_id):
 def artist_public(user_id):
     db = get_db()
     row = db.execute(
-        "SELECT id, name, avatar_url, banner_url, bio, has_subscription, role "
+        "SELECT id, name, avatar_url, banner_url, bio, "
+        "       has_subscription, name_color, role "
         "FROM users WHERE id=?", (user_id,)
     ).fetchone()
     if not row:
@@ -1351,6 +1442,7 @@ def artist_public(user_id):
         "banner_url": row["banner_url"] or "",
         "bio": row["bio"] or "",
         "has_subscription": bool(row["has_subscription"]),
+        "name_color": (row["name_color"] or "") if row["has_subscription"] else "",
         "is_admin": row["role"] == "admin",
     }
     me = session.get("user_id")
@@ -1420,8 +1512,8 @@ def artist_following(user_id):
 def learn():
     db = get_db()
     rows = db.execute("""
-        SELECT m.id, m.user_id, m.title, m.description, m.image, m.link,
-               m.created_at, u.name AS author_name
+        SELECT m.id, m.user_id, m.title, m.description, m.image, m.link, 
+               m.is_premium, m.created_at, u.name AS author_name
         FROM materials m JOIN users u ON u.id = m.user_id
         ORDER BY m.created_at DESC
     """).fetchall()
@@ -1436,6 +1528,7 @@ def learn_add():
     description = (request.form.get("description") or "").strip()[:2000]
     image = (request.form.get("image") or "").strip()
     link = (request.form.get("link") or "").strip()
+    is_premium = 1 if request.form.get("is_premium") else 0
 
     if not title:
         flash("Название материала обязательно.")
@@ -1450,9 +1543,9 @@ def learn_add():
 
     db = get_db()
     db.execute(
-        "INSERT INTO materials (user_id, title, description, image, link, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (session["user_id"], title, description, image, link,
+        "INSERT INTO materials (user_id, title, description, image, link, is_premium, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (session["user_id"], title, description, image, link, is_premium,
          datetime.utcnow().isoformat())
     )
     db.commit()

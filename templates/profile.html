@@ -19,7 +19,8 @@
 
         <div class="profile-meta">
             <h1 class="profile-name">
-                {{ current_user.name }}
+                <span {% if current_user.has_subscription and current_user.name_color %} style="color:{{
+                current_user.name_color }}" {% endif %}>{{ current_user.name }}</span>
                 {% if current_user.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
                 {% if current_user.has_subscription %}<span class="badge-pikme">pikme</span>{% endif %}
             </h1>
@@ -43,8 +44,13 @@
         </div>
 
 
-        <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm"
-           data-action="logout" data-confirm="1">Выйти</a>
+        <div class="profile-actions">
+            <a href="#profile-settings" class="btn btn-ghost btn-sm mobile-settings-btn">
+                ⚙️ Настройки
+            </a>
+            <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm"
+               data-action="logout" data-confirm="1">Выйти</a>
+        </div>
     </div>
 </section>
 
@@ -57,7 +63,7 @@
 
 <div class="profile-layout">
     <!-- ============== ЛЕВАЯ КОЛОНКА: НАСТРОЙКИ ============== -->
-    <aside class="profile-sidebar">
+    <aside class="profile-sidebar" id="profile-settings">
 
         <section class="panel">
             <h2 class="panel-title">Основная информация</h2>
@@ -79,6 +85,64 @@
                     <button type="submit" class="btn btn-primary">Сохранить</button>
                 </div>
             </form>
+        </section>
+
+        <section class="panel">
+            <h2 class="panel-title">Цвет ника</h2>
+
+
+            {% if current_user.has_subscription %}
+            <div class="color-picker" id="nameColorPicker">
+                {% for c in name_colors %}
+                <button type="button"
+                        class="color-dot{% if current_user.name_color == c %} active{% endif %}"
+                        style="background:{{ c }}"
+                        data-name-color="{{ c }}"
+                        title="Выбрать этот цвет"></button>
+                {% endfor %}
+                <button type="button"
+                        class="color-dot color-dot-reset{% if not current_user.name_color %} active{% endif %}"
+                        data-name-color=""
+                        title="Стандартный цвет">×
+                </button>
+            </div>
+            <p class="hint">Цвет применяется к вашему нику в ленте, профиле и на странице художников.</p>
+            {% else %}
+            <div class="pikme-lock">
+                <div class="pikme-lock-icon">💎</div>
+                <div class="pikme-lock-text">
+                    <div class="pikme-lock-title">Только для Pikme+</div>
+                    <p>Свой цвет ника доступен пользователям с подпиской <b>Pikme+</b>.</p>
+                </div>
+            </div>
+            {% endif %}
+        </section>
+
+        <section class="panel">
+            <h2 class="panel-title">Эффект профиля (Pikme+)</h2>
+
+            {% if current_user.has_subscription %}
+            <div class="panel-row" style="margin-bottom:0;">
+                <div class="preview-box" style="flex-direction:row; align-items:center; gap:12px;">
+                    <div class="nameplate-area force-show {{ current_user.nameplate }}">
+                        <span style="font-weight:700; {% if current_user.name_color %}color:{{ current_user.name_color }};{% endif %}">{{ current_user.name }}</span>
+                        <span class="badge-pikme">pikme</span>
+                    </div>
+                    <span class="hint">Текущий эффект</span>
+                </div>
+                <button type="button" class="btn btn-primary" id="openNameplateModal" style="margin-left:auto;">
+                    Сменить стиль
+                </button>
+            </div>
+            {% else %}
+            <div class="pikme-lock">
+                <div class="pikme-lock-icon">💎</div>
+                <div class="pikme-lock-text">
+                    <div class="pikme-lock-title">Только для Pikme+</div>
+                    <p>Кастомные эффекты профиля доступны с подпиской <b>Pikme+</b>.</p>
+                </div>
+            </div>
+            {% endif %}
         </section>
 
         <section class="panel">

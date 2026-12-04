@@ -21,7 +21,8 @@
     {% endif %}
 
     {% for a in artists %}
-    <a class="artist-card" href="{{ url_for('artist_public', user_id=a.id) }}">
+    <a class="artist-card {% if a.nameplate %}{{ a.nameplate }}{% endif %}"
+       href="{{ url_for('artist_public', user_id=a.id) }}">
         <div class="artist-avatar avatar" style="--h: {{ a.name|hue }}">
             {% if a.avatar_url %}
             <img src="{{ a.avatar_url }}" alt="{{ a.name }}" class="avatar-img">
@@ -31,7 +32,7 @@
         </div>
         <div class="artist-body">
             <div class="artist-name">
-                {{ a.name }}
+                <span {% if a.name_color %} style="color:{{ a.name_color }}" {% endif %}>{{ a.name }}</span>
                 {% if a.is_admin %}<span class="badge badge-admin">админ</span>{% endif %}
                 {% if a.has_subscription %}<span class="badge-pikme">pikme</span>{% endif %}
                 {% if a.is_following_me %}<span class="badge badge-following">✓ Вы подписаны</span>{% endif %}

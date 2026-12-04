@@ -41,6 +41,11 @@
             <span>Ссылка на материал (опционально)</span>
             <input name="link" type="url" placeholder="https://example.com/lesson">
         </label>
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:8px;">
+            <input type="checkbox" name="is_premium" value="1"
+                   style="width:18px; height:18px; accent-color:var(--accent);">
+            <span style="font-size:14px; font-weight:600; color:var(--text);">Эксклюзив для подписчиков Pikme+</span>
+        </label>
         <div class="form-actions">
             <button type="submit" class="btn btn-primary">Добавить материал</button>
         </div>
@@ -63,29 +68,67 @@
     {% endif %}
 
     {% for m in materials %}
-    <article class="material-card {% if not m.image %}no-cover{% endif %}"
+    {% set is_locked = m.is_premium and not current_user.has_subscription %}
+
+    <article class="material-card {% if m.image %}{% else %}no-cover{% endif %} {% if is_locked %}locked{% endif %}"
              data-material-id="{{ m.id }}">
 
         <div class="material-cover">
             {% if m.image %}
             <img src="{{ m.image }}" alt="{{ m.title }}" loading="lazy">
             {% endif %}
+
+            {% if m.is_premium %}
+            <div class="material-premium-badge" title="Эксклюзив Pikme+">
+                <span class="badge-pikme">pikme</span>
+            </div>
+            {% endif %}
+
+            {% if is_locked %}
+            <div class="material-lock-overlay">
+                <div class="material-lock-icon">🔒</div>
+                <div class="material-lock-text">Доступно с Pikme+</div>
+            </div>
+            {% endif %}
         </div>
 
         <div class="material-body">
-            <h3 class="material-title">{{ m.title }}</h3>
+            <h3 class="material-title">
+                {% if is_locked %}
+                <span class="locked-text">Эксклюзивный материал</span>
+                {% else %}
+                {{ m.title }}
+                {% endif %}
+            </h3>
+
             {% if m.description %}
-            <p class="material-desc">{{ m.description }}</p>
+            <p class="material-desc {% if is_locked %}locked-text{% endif %}">
+                {% if is_locked %}
+                Этот материал доступен только пользователям с активной подпиской Pikme+. Оформите подписку, чтобы
+                получить полный доступ.
+                {% else %}
+                {{ m.description }}
+                {% endif %}
+            </p>
             {% endif %}
         </div>
 
         <div class="material-footer">
             <span class="hint">{{ m.created_at|humanize }} · {{ m.author_name }}</span>
+
             <div class="material-actions">
+                {% if is_locked %}
+                <a href="#" class="btn btn-primary btn-sm" style="background:var(--rose); border-color:var(--rose);"
+                   onclick="alert('Здесь будет переход на оплату Pikme+'); return false;">
+                    Получить Pikme+
+                </a>
+                {% else %}
                 {% if m.link %}
                 <a href="{{ m.link }}" target="_blank" rel="noopener"
                    class="btn btn-primary btn-sm">Открыть</a>
                 {% endif %}
+                {% endif %}
+
                 {% if current_user.is_admin %}
                 <button type="button" class="icon-btn"
                         data-action="delete-material"

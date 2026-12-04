@@ -27,17 +27,17 @@
     <label class="field">
   <span>
     Изображения
-    {% if current_user.has_subscription %}(до 4 файлов){% else %}(только 1 без Pikme+){% endif %}
+    {% if current_user.has_subscription %}(до 6 файлов){% else %}(только 2 без Pikme+){% endif %}
   </span>
         <input type="file" name="files" accept="image/*"
                {% if current_user.has_subscription %}multiple{% endif %}
-               data-max-files="{{ 4 if current_user.has_subscription else 1 }}"
+               data-max-files="{{ 6 if current_user.has_subscription else 2 }}"
                id="filesInput">
     </label>
 
     {% if not current_user.has_subscription %}
     <div class="upload-pikme-hint">
-        💎 С подпиской <b>Pikme+</b> можно загружать до 4 изображений и менять баннер профиля.
+        💎 С подпиской <b>Pikme+</b> можно загружать до 6 изображений, менять баннер профиля и цвет ника.
     </div>
     {% endif %}
 

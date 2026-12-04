@@ -1464,3 +1464,445 @@ img{ max-width:100%; display:block; }
   line-height:1.5;
 }
 .upload-pikme-hint b{ color:var(--rose); }
+
+/* =========================================================
+   Сетки для 5 и 6 изображений
+   ========================================================= */
+.art-wrap.grid-5{
+  display:grid;
+  gap:2px;
+  grid-template-columns:2fr 1fr 1fr;
+  grid-template-rows:1fr 1fr;
+}
+.art-wrap.grid-5 .art-img:first-child{ grid-row:1 / 3; }
+
+.art-wrap.grid-6{
+  display:grid;
+  gap:2px;
+  grid-template-columns:repeat(3, 1fr);
+  grid-template-rows:1fr 1fr;
+}
+
+/* =========================================================
+   Выбор цвета ника (Pikme+)
+   ========================================================= */
+.color-picker{
+  display:flex;
+  gap:10px;
+  flex-wrap:wrap;
+  padding:6px 0;
+}
+.color-dot{
+  width:34px;
+  height:34px;
+  border-radius:50%;
+  border:2px solid var(--border);
+  cursor:pointer;
+  padding:0;
+  flex:none;
+  transition:transform .15s, border-color .15s, box-shadow .15s;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.15);
+}
+.color-dot:hover{ transform:scale(1.1); }
+.color-dot.active{
+  border-color:var(--text);
+  box-shadow:0 0 0 3px var(--accent-soft);
+}
+
+.color-dot-reset{
+  background:var(--bg-soft-2);
+  color:var(--text-soft);
+  display:grid;
+  place-items:center;
+  font-size:16px;
+  font-weight:700;
+  line-height:1;
+}
+.color-dot-reset:hover{ color:var(--text); }
+
+
+/* =========================================================
+   Pikme+ Nameplates (12 эффектов)
+   ========================================================= */
+.nameplate-area {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 10px;
+  margin: -6px -10px; /* Компенсируем отступы, чтобы не ломать сетку */
+  border-radius: 12px;
+  border: 1px solid transparent;
+  transition: background .2s ease, border-color .2s ease;
+}
+
+/* В комментариях плашка занимает всю ширину */
+.comment .nameplate-area {
+  display: flex;
+  width: 100%;
+  padding: 6px 8px;
+  margin: -6px -8px;
+}
+
+/* Принудительно показываем эффект в профиле (превью) */
+.nameplate-area.force-show {
+  /* Стили применяются ниже */
+}
+/* --- 12 эффектов (срабатывают на :hover или .force-show) --- */
+/* 1. Rose */
+.nameplate-area:hover.plate-1, .nameplate-area.force-show.plate-1, .artist-card:hover.plate-1 { background: linear-gradient(135deg, rgba(255,92,138,.15) 0%, transparent 70%); border-color: rgba(255,92,138,.3); }
+/* 2. Amethyst */
+.nameplate-area:hover.plate-2, .nameplate-area.force-show.plate-2, .artist-card:hover.plate-2 { background: linear-gradient(135deg, rgba(164,133,255,.15) 0%, transparent 70%); border-color: rgba(164,133,255,.3); }
+/* 3. Ocean */
+.nameplate-area:hover.plate-3, .nameplate-area.force-show.plate-3, .artist-card:hover.plate-3 { background: linear-gradient(135deg, rgba(76,175,255,.15) 0%, transparent 70%); border-color: rgba(76,175,255,.3); }
+/* 4. Emerald */
+.nameplate-area:hover.plate-4, .nameplate-area.force-show.plate-4, .artist-card:hover.plate-4 { background: linear-gradient(135deg, rgba(74,222,128,.15) 0%, transparent 70%); border-color: rgba(74,222,128,.3); }
+/* 5. Sunset */
+.nameplate-area:hover.plate-5, .nameplate-area.force-show.plate-5, .artist-card:hover.plate-5 { background: linear-gradient(135deg, rgba(255,157,92,.15) 0%, rgba(255,92,138,.1) 100%); border-color: rgba(255,157,92,.3); }
+/* 6. Gold */
+.nameplate-area:hover.plate-6, .nameplate-area.force-show.plate-6, .artist-card:hover.plate-6 { background: linear-gradient(135deg, rgba(245,185,58,.2) 0%, transparent 70%); border-color: rgba(245,185,58,.4); }
+/* 7. Crimson */
+.nameplate-area:hover.plate-7, .nameplate-area.force-show.plate-7, .artist-card:hover.plate-7 { background: linear-gradient(135deg, rgba(255,92,92,.15) 0%, transparent 70%); border-color: rgba(255,92,92,.3); }
+/* 8. Mint */
+.nameplate-area:hover.plate-8, .nameplate-area.force-show.plate-8, .artist-card:hover.plate-8 { background: linear-gradient(135deg, rgba(45,212,191,.15) 0%, transparent 70%); border-color: rgba(45,212,191,.3); }
+/* 9. Cyber */
+.nameplate-area:hover.plate-9, .nameplate-area.force-show.plate-9, .artist-card:hover.plate-9 { background: linear-gradient(135deg, rgba(0,255,255,.15) 0%, rgba(255,0,255,.08) 100%); border-color: rgba(0,255,255,.4); }
+/* 10. Galaxy */
+.nameplate-area:hover.plate-10, .nameplate-area.force-show.plate-10, .artist-card:hover.plate-10 { background: linear-gradient(135deg, rgba(88,24,124,.2) 0%, rgba(24,24,60,.15) 100%); border-color: rgba(88,24,124,.4); }
+/* 11. Frost */
+.nameplate-area:hover.plate-11, .nameplate-area.force-show.plate-11, .artist-card:hover.plate-11 { background: linear-gradient(135deg, rgba(220,240,255,.25) 0%, transparent 70%); border-color: rgba(180,210,255,.5); }
+/* 12. Obsidian */
+.nameplate-area:hover.plate-12, .nameplate-area.force-show.plate-12, .artist-card:hover.plate-12 { background: linear-gradient(135deg, rgba(40,40,50,.15) 0%, transparent 70%); border-color: rgba(40,40,50,.3); }
+[data-theme="dark"] .nameplate-area:hover.plate-12, [data-theme="dark"] .nameplate-area.force-show.plate-12, [data-theme="dark"] .artist-card:hover.plate-12 { background: linear-gradient(135deg, rgba(60,60,70,.3) 0%, transparent 70%); border-color: rgba(100,100,110,.4); }
+/* Легкое свечение аватарки при наведении на область */
+.nameplate-area:hover .avatar {
+  box-shadow: 0 0 0 3px var(--bg-card), 0 0 12px 2px rgba(164,133,255,.4);
+}
+
+/* =========================================================
+   Модалка выбора плашки
+   ========================================================= */
+.plates-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+@media (max-width: 480px) {
+  .plates-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+.plate-option {
+  position: relative;
+  height: 70px;
+  border-radius: 12px;
+  cursor: pointer;
+  border: 2px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--text);
+  transition: transform .15s, border-color .15s;
+  overflow: hidden;
+}
+.plate-option:hover {
+  transform: scale(1.03);
+}
+.plate-option.active {
+  border-color: var(--text);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.plate-option span {
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 1px 2px rgba(255,255,255,.5);
+}
+[data-theme="dark"] .plate-option span {
+  text-shadow: 0 1px 3px rgba(0,0,0,.8);
+}
+
+/* =========================================================
+   Эксклюзивные материалы Pikme+
+   ========================================================= */
+.material-card.locked {
+  /* Оставляем карточку интерактивной, но приглушаем цвета */
+  opacity: 0.85;
+}
+
+.material-card.locked .material-cover img {
+  filter: blur(8px) grayscale(40%);
+  transform: scale(1.05); /* Чтобы края не были размыты */
+}
+
+/* Бейдж Pikme+ на обложке */
+.material-premium-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+}
+.material-premium-badge .badge-pikme {
+  margin: 0;
+  box-shadow: 0 4px 12px rgba(255, 92, 138, 0.4);
+  font-size: 11px;
+  padding: 4px 10px;
+}
+
+/* Оверлей с замком */
+.material-lock-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.4);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  color: #fff;
+}
+
+[data-theme="dark"] .material-lock-overlay {
+  background: rgba(15, 17, 21, 0.5);
+}
+
+.material-lock-icon {
+  font-size: 32px;
+  margin-bottom: 8px;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
+}
+
+.material-lock-text {
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0,0,0,0.5);
+}
+
+/* Заблюренный текст в теле карточки */
+.locked-text {
+  color: var(--muted);
+  filter: blur(1px);
+  user-select: none;
+  pointer-events: none;
+}
+
+.material-card.locked .material-title {
+  filter: none; /* Заголовок не блюрим, но меняем текст на сервере */
+}
+
+/* По умолчанию (на ПК) плавающая кнопка скрыта */
+.fab-upload {
+  display: none !important;
+}
+
+/* =========================================================
+   МОБИЛЬНЫЙ АДАПТИВ (Mobile-First App-Like)
+   ========================================================= */
+@media (max-width: 768px) {
+  /* --- Шапка: Логотип, Тема, Аватар --- */
+  .nav-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+  }
+
+  .logo { flex: none; }
+  .logo-img { height: 28px; }
+
+  /* Прижимаем тему и аватарку вправо */
+  .theme-toggle { margin-left: auto; width: 36px; height: 36px; }
+  .user-menu { display: flex; align-items: center; gap: 8px; }
+  .user-menu .btn-ghost { display: none; }
+  .user-menu .btn-primary { padding: 8px 14px; font-size: 13px; }
+
+  /* --- ВОЗВРАЩАЕМ КНОПКИ НАВИГАЦИИ В ШАПКУ (В ВИДЕ ВКЛАДОК) --- */
+  .nav-links {
+    display: flex;
+    order: 4; /* Ставим под логотипом, но над поиском */
+    flex-basis: 100%;
+    gap: 4px;
+    margin: 0;
+    background: var(--bg-soft-2);
+    padding: 4px;
+    border-radius: 12px;
+  }
+
+  .nav-links a {
+    flex: 1; /* Кнопки растянутся на равную ширину */
+    text-align: center;
+    padding: 8px 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-soft);
+    border-radius: 8px;
+    transition: .15s;
+  }
+
+  .nav-links a.active {
+    background: var(--bg-card);
+    color: var(--accent);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* --- Поиск на всю ширину (третья строка) --- */
+  .search {
+    flex-basis: 100%;
+    order: 5;
+    max-width: 100%;
+    margin: 0;
+  }
+  .search input {
+    padding: 10px 12px 10px 34px;
+    font-size: 13px;
+  }
+
+  /* Скрываем кнопку "+ Работа" из шапки, так как у нас есть круглая FAB-кнопка */
+  .hide-mobile { display: none !important; }
+
+  /* ... остальные правила лайтбокса, профиля и карточек оставьте как были ... */
+  /* --- НИЖНЕЕ МЕНЮ (App-like) --- */
+  .mobile-bottom-nav {
+    display: flex;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    background: var(--bg-card);
+    border-top: 1px solid var(--border);
+    z-index: 90;
+    padding: 6px 0;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom)); /* Для iPhone */
+    justify-content: space-around;
+    align-items: center;
+  }
+  .mobile-bottom-nav a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted);
+    text-decoration: none;
+    padding: 4px 12px;
+    border-radius: 8px;
+    transition: color 0.15s;
+  }
+  .mobile-bottom-nav a.active { color: var(--accent); }
+  .mobile-bottom-nav svg {
+    width: 22px; height: 22px;
+    fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  /* Поднимаем FAB выше меню и контента */
+  .fab-upload {
+    display: flex !important;
+    position: fixed;
+    bottom: 84px !important; /* Над нижним меню */
+    right: 20px;
+    z-index: 100;
+    width: 56px; height: 56px; border-radius: 50%; padding: 0;
+    align-items: center; justify-content: center;
+    font-size: 0;
+    box-shadow: 0 6px 20px -6px rgba(164, 133, 255, 0.8);
+  }
+  .fab-upload::before {
+    content: '+'; font-size: 30px; font-weight: 300; line-height: 1; margin-top: -2px;
+  }
+
+  /* --- Основной контент --- */
+  body { overflow-x: hidden; padding-bottom: 70px; } /* Место под нижнее меню */
+  .wrap { padding: 16px 12px 80px; }
+  .hero h1 { font-size: 24px; }
+  .feed { grid-template-columns: 1fr; gap: 16px; }
+  .card { border-radius: 12px; }
+  .card-body { padding: 12px; gap: 10px; }
+
+  /* --- Профиль --- */
+  .profile-layout { display: flex; flex-direction: column; gap: 20px; }
+  .profile-main { order: 1; }
+  .profile-sidebar { order: 2; position: static; max-height: none; padding-right: 0; }
+  .profile-header { flex-direction: column; align-items: center; text-align: center; padding: 0 12px; margin-top: -40px; }
+  .profile-avatar { width: 90px; height: 90px; font-size: 32px; }
+  .profile-stats { justify-content: center; font-size: 12px; }
+  .profile-actions { justify-content: center; width: 100%; }
+  .mobile-settings-btn { display: inline-flex; align-items: center; gap: 6px; }
+  #profile-settings { scroll-margin-top: 90px; }
+  .banner { height: 140px; }
+
+  /* --- ЛАЙТБОКС (Полноэкранный и скроллируемый) --- */
+  .lightbox { padding: 0; }
+  .lightbox-stage {
+    display: flex;
+    flex-direction: column;
+    width: 100vw;
+    height: 100dvh; /* Dynamic Viewport Height — не ломается от клавиатуры */
+    border-radius: 0;
+    overflow-y: auto; /* Разрешаем прокрутку всему лайтбоксу */
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .lb-image-wrap {
+    flex: none;
+    height: 60dvh;
+    background: #000;
+  }
+
+  .lb-panel {
+    flex: none;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    padding: 16px;
+    min-height: 40dvh;
+    overflow: visible; /* Убираем внутренний скролл, скроллится весь лайтбокс */
+  }
+
+  /* Кнопка закрытия ВСЕГДА на виду */
+  .lb-close {
+    position: fixed !important;
+    top: 16px;
+    right: 16px;
+    background: rgba(20,22,28,0.7) !important;
+    border: 1px solid rgba(255,255,255,0.2) !important;
+    color: #fff !important;
+    z-index: 1000;
+    width: 40px;
+    height: 40px;
+  }
+
+  /* Остальные адаптивы */
+  .artists-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .artist-card { flex-direction: column; text-align: center; padding: 12px 8px; }
+  .artist-avatar { width: 48px; height: 48px; font-size: 18px; margin-bottom: 8px; }
+  .artist-stats { justify-content: center; font-size: 11px; flex-wrap: wrap; }
+  .material-card { grid-template-columns: 1fr; }
+  .material-cover { aspect-ratio: 16/9; }
+  .material-body { padding: 16px; }
+  .modal-card { padding: 20px; border-radius: 16px; width: 95vw !important; }
+  .plates-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .plate-option { height: 50px; font-size: 12px; }
+  .art-wrap.grid-6, .art-wrap.grid-5 { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); aspect-ratio: 3/4; }
+  .art-wrap.grid-5 .art-img:first-child { grid-row: 1 / 2; }
+}
+
+/* Скрываем нижнее меню на ПК по умолчанию */
+.mobile-bottom-nav { display: none; }
+
+/* Кнопка перехода к настройкам (по умолчанию скрыта на ПК) */
+.mobile-settings-btn {
+  display: none;
+}
+
+/* Плавная прокрутка для всего сайта */
+html {
+  scroll-behavior: smooth;
+}

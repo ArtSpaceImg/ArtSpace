@@ -168,20 +168,31 @@
         const c = data.comment;
         if (!c) throw new Error('bad response');
 
-        const empty = list.querySelector('.no-comments');
+                const empty = list.querySelector('.no-comments');
         if (empty) empty.remove();
 
         const node = document.createElement('div');
         node.className = 'comment';
         node.dataset.commentId = c.id;
+
+        const plateClass = c.nameplate ? `nameplate-area ${c.nameplate}` : 'nameplate-area';
+        const avatarHtml = c.avatar_url
+            ? `<img src="${escapeHtml(c.avatar_url)}" alt="${escapeHtml(c.author)}" class="avatar-img">`
+            : escapeHtml(initialOf(c.author));
+        const colorStyle = c.name_color ? `style="color:${escapeHtml(c.name_color)}"` : '';
+        const badge = c.has_subscription ? `<span class="badge-pikme">pikme</span>` : '';
+
         node.innerHTML = `
-          <div class="avatar sm" style="--h:${hueOf(c.author)}">${escapeHtml(initialOf(c.author))}</div>
-          <div class="comment-body">
-            <div class="comment-head">
-              <span class="comment-author">${escapeHtml(c.author)}</span>
-              <span class="comment-time">только что</span>
+          <div class="${plateClass}">
+            <div class="avatar sm" style="--h:${hueOf(c.author)}">${avatarHtml}</div>
+            <div class="comment-body">
+              <div class="comment-head">
+                <span class="comment-author" ${colorStyle}>${escapeHtml(c.author)}</span>
+                ${badge}
+                <span class="comment-time">только что</span>
+              </div>
+              <div class="comment-text">${escapeHtml(c.text)}</div>
             </div>
-            <div class="comment-text">${escapeHtml(c.text)}</div>
           </div>`;
         list.appendChild(node);
         list.scrollTop = list.scrollHeight;
@@ -582,7 +593,7 @@
       } catch (e) { return ''; }
     }
 
-    function renderComments(art) {
+        function renderComments(art) {
       lbComments.innerHTML = '';
       if (!art.comments || !art.comments.length) {
         lbComments.innerHTML =
@@ -593,14 +604,27 @@
         const node = document.createElement('div');
         node.className = 'comment';
         node.dataset.commentId = c.id;
+
+        // ВАЖНО: используем правильные ключи (author_avatar, author_has_subscription и т.д.),
+        // которые приходят из функции fetch_artworks в app.py
+        const plateClass = c.author_nameplate ? `nameplate-area ${c.author_nameplate}` : 'nameplate-area';
+        const avatarHtml = c.author_avatar
+            ? `<img src="${escapeHtml(c.author_avatar)}" alt="${escapeHtml(c.author_name)}" class="avatar-img">`
+            : escapeHtml(initialOf(c.author_name));
+        const colorStyle = c.author_name_color ? `style="color:${escapeHtml(c.author_name_color)}"` : '';
+        const badge = c.author_has_subscription ? `<span class="badge-pikme">pikme</span>` : '';
+
         node.innerHTML = `
-          <div class="avatar sm" style="--h:${hueOf(c.author_name)}">${escapeHtml(initialOf(c.author_name))}</div>
-          <div class="comment-body">
-            <div class="comment-head">
-              <span class="comment-author">${escapeHtml(c.author_name)}</span>
-              <span class="comment-time">${humanizeISO(c.created_at)}</span>
+          <div class="${plateClass}">
+            <div class="avatar sm" style="--h:${hueOf(c.author_name)}">${avatarHtml}</div>
+            <div class="comment-body">
+              <div class="comment-head">
+                <span class="comment-author" ${colorStyle}>${escapeHtml(c.author_name)}</span>
+                ${badge}
+                <span class="comment-time">${humanizeISO(c.created_at)}</span>
+              </div>
+              <div class="comment-text">${escapeHtml(c.text)}</div>
             </div>
-            <div class="comment-text">${escapeHtml(c.text)}</div>
           </div>`;
         lbComments.appendChild(node);
       });
@@ -644,7 +668,10 @@
 
       renderThumbs(art, safeIdx);
 
-      lbAuthorName.innerHTML = escapeHtml(art.author_name)
+      const nameColor = art.author_has_subscription && art.author_name_color
+        ? ` style="color:${escapeHtml(art.author_name_color)}"` : '';
+      lbAuthorName.innerHTML =
+        `<span${nameColor}>${escapeHtml(art.author_name)}</span>`
         + (art.author_has_subscription
              ? ' <span class="badge-pikme">pikme</span>'
              : '');
@@ -841,14 +868,29 @@
       });
     }
 
+    if (lbCommentInput) {
+      lbCommentInput.addEventListener('focus', () => {
+        // Ждем 300 мс, пока выедет клавиатура на телефоне, и скроллим к инпуту
+        setTimeout(() => {
+          lbCommentInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 300);
+      });
+    }
+
     if (lbCommentFocus) {
       lbCommentFocus.addEventListener('click', () => {
-        if (lbCommentInput) lbCommentInput.focus();
+        if (lbCommentInput) {
+          lbCommentInput.focus();
+          // Вызываем скролл принудительно
+          setTimeout(() => {
+            lbCommentInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 300);
+        }
       });
     }
 
     if (lbCommentForm) {
-      lbCommentForm.addEventListener('submit', async e => {
+              lbCommentForm.addEventListener('submit', async e => {
         e.preventDefault();
         if (!currentArtwork) return;
         const text = lbCommentInput.value.trim();
@@ -861,13 +903,19 @@
             body: JSON.stringify({ text })
           });
           const c = data.comment;
+
+          // Сохраняем комментарий с правильными ключами для рендера
           currentArtwork.comments.push({
             id: c.id,
             author_name: c.author,
-            author_avatar: '',
+            author_avatar: c.avatar_url || '',
+            author_has_subscription: c.has_subscription,
+            author_name_color: c.name_color,
+            author_nameplate: c.nameplate,
             text: c.text,
             created_at: c.created_at
           });
+
           renderComments(currentArtwork);
           lbCommentCount.textContent = currentArtwork.comments.length;
           lbCommentInput.value = '';
@@ -905,5 +953,75 @@
         }
       }
     } catch (e) { /* в очень старых браузерах URLSearchParams нет — ок */ }
+  }
+
+  /* ================= Цвет ника (Pikme+) ================= */
+  document.querySelectorAll('[data-name-color]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const color = btn.dataset.nameColor || '';
+      btn.disabled = true;
+      try {
+        await api('/profile/name-color', {
+          method: 'POST',
+          body: JSON.stringify({ color })
+        });
+        document.querySelectorAll('[data-name-color]')
+          .forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        toast(color ? 'Цвет обновлён' : 'Стандартный цвет');
+        setTimeout(() => window.location.reload(), 350);
+      } catch (err) {
+        if (err.status === 403 || (err.data && err.data.error === 'subscription_required')) {
+          toast('Доступно только с Pikme+', 'error');
+        } else {
+          toast('Не удалось сохранить цвет', 'error');
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  /* ================= Выбор плашки (Nameplate) ================= */
+  const plateModal = document.getElementById('nameplateModal');
+  const openPlateBtn = document.getElementById('openNameplateModal');
+  const savePlateBtn = document.getElementById('saveNameplate');
+  let selectedPlate = '{{ current_user.nameplate if current_user.nameplate else "" }}';
+
+  if (plateModal && openPlateBtn) {
+    openPlateBtn.addEventListener('click', () => {
+      plateModal.hidden = false;
+      document.body.style.overflow = 'hidden';
+    });
+
+    plateModal.addEventListener('click', e => {
+      if (e.target.closest('[data-plate-close]')) {
+        plateModal.hidden = true;
+        document.body.style.overflow = '';
+      }
+    });
+
+    document.querySelectorAll('.plate-option').forEach(opt => {
+      opt.addEventListener('click', () => {
+        document.querySelectorAll('.plate-option').forEach(o => o.classList.remove('active'));
+        opt.classList.add('active');
+        selectedPlate = opt.dataset.plate;
+      });
+    });
+
+    savePlateBtn.addEventListener('click', async () => {
+      savePlateBtn.disabled = true;
+      try {
+        await api('/profile/nameplate', {
+          method: 'POST',
+          body: JSON.stringify({ plate: selectedPlate })
+        });
+        toast('Эффект профиля обновлён');
+        setTimeout(() => window.location.reload(), 350);
+      } catch (err) {
+        toast('Не удалось сохранить эффект', 'error');
+        savePlateBtn.disabled = false;
+      }
+    });
   }
 })();
