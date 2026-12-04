@@ -189,6 +189,30 @@ CREATE TABLE IF NOT EXISTS materials (
 );
 
 CREATE INDEX IF NOT EXISTS idx_materials_created ON materials(created_at);
+
+CREATE TABLE IF NOT EXISTS chats (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user1_id    INTEGER NOT NULL,
+    user2_id    INTEGER NOT NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    UNIQUE(user1_id, user2_id),
+    FOREIGN KEY (user1_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (user2_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id     INTEGER NOT NULL,
+    sender_id   INTEGER NOT NULL,
+    text        TEXT NOT NULL,
+    is_read     INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE,
+    FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id);
 """
 
 
@@ -250,10 +274,15 @@ def init_db():
         )
     """)
     db.commit()
-    db.commit()
 
     if db.execute("SELECT COUNT(*) AS c FROM users").fetchone() == 0:
-        _seed(db)
+        # Запускаем тестовые данные ТОЛЬКО если в .env есть ENABLE_DEMO_SEED=1
+        if os.environ.get("ENABLE_DEMO_SEED", "0") == "1":
+            _seed(db)
+            print("-> База заполнена демо-данными.")
+        else:
+            print("-> База пуста. Демо-данные отключены.")
+
     db.close()
 
 
@@ -606,6 +635,28 @@ def get_follow_stats(user_id):
     return followers, following
 
 
+def get_or_create_chat(user_a, user_b):
+    """Возвращает ID чата между двумя пользователями, создавая его при необходимости."""
+    if user_a == user_b:
+        return None
+    # Сортируем ID, чтобы чат (1,2) и (2,1) считались одним и тем же
+    u1, u2 = min(user_a, user_b), max(user_a, user_b)
+    db = get_db()
+    row = db.execute(
+        "SELECT id FROM chats WHERE user1_id=? AND user2_id=?", (u1, u2)
+    ).fetchone()
+    if row:
+        return row["id"]
+
+    now = datetime.utcnow().isoformat()
+    cur = db.execute(
+        "INSERT INTO chats (user1_id, user2_id, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?)", (u1, u2, now, now)
+    )
+    db.commit()
+    return cur.lastrowid
+
+
 def is_following(follower_id, following_id):
     if not follower_id or not following_id or follower_id == following_id:
         return False
@@ -640,21 +691,28 @@ def _users_list_with_relations(user_ids, me):
     return result
 
 
-# ==================== Лента ====================
 @app.route("/")
-def index():
+def landing():
+    # Если пользователь уже авторизован, можно сразу перекидывать в ленту
+    # (если хотите, чтобы лендинг видели только гости, раскомментируйте строку ниже)
+    # if session.get("user_id"): return redirect(url_for("feed"))
+    return render_template("landing.html")
+
+# ==================== Лента ====================
+@app.route("/feed")
+def feed():
     sort = request.args.get("sort", "new")
     q = request.args.get("q", "").strip()
-    feed = request.args.get("feed", "all")
+    feed_mode = request.args.get("feed", "all")
 
-    if feed == "following" and not session.get("user_id"):
-        return redirect(url_for("login", next="/?feed=following"))
+    if feed_mode == "following" and not session.get("user_id"):
+        return redirect(url_for("login", next="/feed?feed=following"))
 
     artworks = fetch_artworks(
-        user_id=session.get("user_id"), sort=sort, q=q, feed=feed
+        user_id=session.get("user_id"), sort=sort, q=q, feed=feed_mode
     )
     return render_template(
-        "index.html", artworks=artworks, sort=sort, q=q, feed=feed
+        "index.html", artworks=artworks, sort=sort, q=q, feed=feed_mode
     )
 
 
@@ -890,6 +948,66 @@ def _notify_followers(artwork_url, author_id, author_name, title,
     threading.Thread(target=worker, daemon=True).start()
 
 
+def _send_contact_email(sender_name, sender_email, message_text):
+    """Отправляет сообщение от пользователя администратору через SMTP."""
+    admin_email = os.environ.get("ADMIN_EMAIL", SMTP_USER)
+    if not admin_email:
+        print("[contact] ADMIN_EMAIL не задан в .env и SMTP_USER пуст")
+        return False
+
+    import smtplib
+    from email.message import EmailMessage
+
+    msg = EmailMessage()
+    msg["Subject"] = f"ArtSpace: Сообщение от {sender_name}"
+    msg["From"] = SMTP_FROM
+    msg["To"] = admin_email
+    # В Reply-To ставим email отправителя, чтобы админ мог ответить прямо из почты
+    msg["Reply-To"] = sender_email
+
+    text_body = (
+        f"Имя: {sender_name}\n"
+        f"Email: {sender_email}\n\n"
+        f"Сообщение:\n{message_text}"
+    )
+    msg.set_content(text_body)
+
+    try:
+        if SMTP_USE_SSL:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+                s.login(SMTP_USER, SMTP_PASS)
+                s.send_message(msg)
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+                s.ehlo();
+                s.starttls();
+                s.ehlo()
+                s.login(SMTP_USER, SMTP_PASS)
+                s.send_message(msg)
+        print(f"[contact] Сообщение от {sender_email} отправлено администратору")
+        return True
+    except Exception as e:
+        print(f"[contact] Ошибка SMTP: {e}")
+        return False
+
+
+@app.route("/contact", methods=["POST"])
+def contact():
+    data = request.get_json(silent=True) or request.form
+    name = (data.get("name") or "").strip()[:100]
+    email = (data.get("email") or "").strip()[:100]
+    message = (data.get("message") or "").strip()[:2000]
+
+    if not name or not email or not message:
+        return jsonify({"ok": False, "error": "empty_fields"}), 400
+
+    sent = _send_contact_email(name, email, message)
+    if sent:
+        return jsonify({"ok": True})
+
+    return jsonify({"ok": False, "error": "send_failed"}), 500
+
+
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "GET":
@@ -972,7 +1090,7 @@ def verify():
 
     session.permanent = True
     session["user_id"] = row["id"]
-    return redirect(url_for("index"))
+    return redirect(url_for("feed"))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -996,13 +1114,13 @@ def login():
 
     session.permanent = True
     session["user_id"] = row["id"]
-    return redirect(url_for("index"))
+    return redirect(url_for("feed"))
 
 
 @app.route("/logout")
 def logout():
     session.clear()
-    return redirect(url_for("index"))
+    return redirect(url_for("feed"))
 
 
 # ==================== Загрузка работ ====================
@@ -1068,7 +1186,7 @@ def upload():
     if PUBLIC_URL:
         artwork_url = f"{PUBLIC_URL}/?open={art_id}"
     else:
-        artwork_url = url_for("index", _external=True) + f"?open={art_id}"
+        artwork_url = url_for("feed", _external=True) + f"?open={art_id}"
 
     row = db.execute("SELECT name FROM users WHERE id=?",
                      (session["user_id"],)).fetchone()
@@ -1081,7 +1199,7 @@ def upload():
         description=description,
     )
 
-    return redirect(url_for("index"))
+    return redirect(url_for("feed"))
 
 
 # ==================== Лайки / комментарии / удаление ====================
@@ -1360,7 +1478,7 @@ def profile_nameplate():
     data = request.get_json(silent=True) or {}
     plate = (data.get("plate") or "").strip()
     # Допустимые классы: plate-1 ... plate-12 или пусто
-    if plate and not (plate.startswith("plate-") and 1 <= int(plate.split("-")[1]) <= 12):
+    if plate and not (plate.startswith("plate-") and 1 <= int(plate.split("-")[1]) <= 20):
         return jsonify({"ok": False, "error": "invalid_plate"}), 400
 
     db.execute("UPDATE users SET nameplate=? WHERE id=?", (plate, uid))
@@ -1507,6 +1625,10 @@ def artist_following(user_id):
     )
 
 
+@app.route("/pikme")
+def pikme():
+    return render_template("pikme.html")
+
 # ==================== Обучение ====================
 @app.route("/learn")
 def learn():
@@ -1624,6 +1746,111 @@ def _bootstrap_admin():
         )
     db.commit()
     db.close()
+
+
+@app.route("/chats")
+@login_required
+def chats():
+    db = get_db()
+    uid = session["user_id"]
+
+    rows = db.execute("""
+        SELECT c.id AS chat_id, c.updated_at,
+               u.id AS peer_id, u.name AS peer_name, u.avatar_url AS peer_avatar,
+               u.has_subscription AS peer_has_sub, u.nameplate AS peer_nameplate, u.name_color AS peer_name_color,
+               (SELECT text FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1) AS last_msg,
+               (SELECT sender_id FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1) AS last_sender
+        FROM chats c
+        JOIN users u ON u.id = CASE WHEN c.user1_id = ? THEN c.user2_id ELSE c.user1_id END
+        WHERE c.user1_id = ? OR c.user2_id = ?
+        ORDER BY c.updated_at DESC
+    """, (uid, uid, uid)).fetchall()
+
+    chat_list = [dict(r) for r in rows]
+
+    users = db.execute(
+        "SELECT id, name, avatar_url, has_subscription, nameplate, name_color "
+        "FROM users WHERE id != ?", (uid,)
+    ).fetchall()
+
+    return render_template("chats.html", chat_list=chat_list, all_users=[dict(u) for u in users])
+
+
+@app.route("/api/chat/<int:peer_id>", methods=["GET", "POST"])
+@login_required
+def api_chat(peer_id):
+    uid = session["user_id"]
+    if peer_id == uid:
+        return jsonify({"ok": False, "error": "self_chat"}), 400
+
+    chat_id = get_or_create_chat(uid, peer_id)
+    if not chat_id:
+        return jsonify({"ok": False, "error": "invalid_chat"}), 400
+
+    db = get_db()
+
+    if request.method == "POST":
+        # Отправка сообщения
+        data = request.get_json(silent=True) or {}
+        text = (data.get("text") or "").strip()
+        if not text:
+            return jsonify({"ok": False, "error": "empty"}), 400
+
+        now = datetime.utcnow().isoformat()
+        cur = db.execute(
+            "INSERT INTO messages (chat_id, sender_id, text, created_at) "
+            "VALUES (?, ?, ?, ?)", (chat_id, uid, text[:2000], now)
+        )
+        db.execute("UPDATE chats SET updated_at=? WHERE id=?", (now, chat_id))
+        db.commit()
+
+        return jsonify({
+            "ok": True,
+            "message": {
+                "id": cur.lastrowid,
+                "sender_id": uid,
+                "text": text[:2000],
+                "created_at": now
+            }
+        })
+
+    else:
+        # Получение сообщений
+        # Помечаем входящие как прочитанные
+        db.execute("UPDATE messages SET is_read=1 WHERE chat_id=? AND sender_id!=?", (chat_id, uid))
+        db.commit()
+
+        rows = db.execute(
+            "SELECT m.id, m.sender_id, m.text, m.created_at, u.name AS sender_name "
+            "FROM messages m JOIN users u ON u.id = m.sender_id "
+            "WHERE m.chat_id = ? ORDER BY m.id ASC", (chat_id,)
+        ).fetchall()
+
+        # Данные собеседника
+        peer = db.execute(
+            "SELECT name, avatar_url, has_subscription, nameplate, name_color "
+            "FROM users WHERE id=?", (peer_id,)
+        ).fetchone()
+
+        return jsonify({
+            "ok": True,
+            "messages": [dict(r) for r in rows],
+            "peer": dict(peer)
+        })
+
+
+@app.route("/api/unread")
+@login_required
+def api_unread():
+    db = get_db()
+    uid = session["user_id"]
+    count = db.execute("""
+        SELECT COUNT(*) AS c FROM messages m
+        JOIN chats c ON c.id = m.chat_id
+        WHERE (c.user1_id = ? OR c.user2_id = ?) 
+          AND m.sender_id != ? AND m.is_read = 0
+    """, (uid, uid, uid)).fetchone()["c"]
+    return jsonify({"ok": True, "count": count})
 
 
 _bootstrap_admin()

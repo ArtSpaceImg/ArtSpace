@@ -44,6 +44,12 @@
 
         <div class="profile-actions">
             {% if current_user.is_authenticated and current_user.id != artist.id %}
+            <a href="{{ url_for('chats') }}?user={{ artist.id }}" class="btn btn-primary btn-sm"
+               style="background:var(--accent); border-color:var(--accent);">
+                ✉️ Написать сообщение
+            </a>
+            {% endif %}
+            {% if current_user.is_authenticated and current_user.id != artist.id %}
             <button type="button"
                     class="btn btn-sm follow-btn {{ 'active' if is_following else 'btn-primary' }}"
                     data-action="follow"

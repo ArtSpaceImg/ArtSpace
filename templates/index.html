@@ -9,12 +9,12 @@
 <div class="toolbar">
     <div class="tabs">
         <a class="tab {{ 'active' if feed|default('all') == 'all' and sort|default('new') != 'popular' }}"
-           href="{{ url_for('index', sort='new', feed='all', q=q or None) }}">Свежие</a>
+           href="{{ url_for('feed', sort='new', feed='all', q=q or None) }}">Свежие</a>
         <a class="tab {{ 'active' if feed|default('all') == 'all' and sort|default('new') == 'popular' }}"
-           href="{{ url_for('index', sort='popular', feed='all', q=q or None) }}">Популярные</a>
+           href="{{ url_for('feed', sort='popular', feed='all', q=q or None) }}">Популярные</a>
         {% if current_user.is_authenticated %}
         <a class="tab {{ 'active' if feed == 'following' }}"
-           href="{{ url_for('index', feed='following', q=q or None) }}">Подписки</a>
+           href="{{ url_for('feed', feed='following', q=q or None) }}">Подписки</a>
         {% endif %}
     </div>
     <div class="counter">

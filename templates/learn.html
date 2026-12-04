@@ -118,8 +118,7 @@
 
             <div class="material-actions">
                 {% if is_locked %}
-                <a href="#" class="btn btn-primary btn-sm" style="background:var(--rose); border-color:var(--rose);"
-                   onclick="alert('Здесь будет переход на оплату Pikme+'); return false;">
+                <a href="{{ url_for('pikme') }}" class="btn btn-primary btn-sm" style="background:var(--rose); border-color:var(--rose);">
                     Получить Pikme+
                 </a>
                 {% else %}

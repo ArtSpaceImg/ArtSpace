@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Pikme+ — ArtSpace{% endblock %}
+
+{% block content %}
+<div class="pikme-page">
+  
+  <div class="pikme-hero">
+    <div class="pikme-badge-large">💎 Pikme+</div>
+    <h1 class="pikme-title">Выведи свой профиль<br>на новый уровень</h1>
+    <p class="pikme-subtitle">Эксклюзивные возможности для художников, которые хотят выделиться и получить максимум от сообщества.</p>
+  </div>
+
+  <div class="pikme-pricing-card">
+    <div class="pikme-card-header">
+      <div class="pikme-card-title">Pikme+ Подписка</div>
+      <div class="pikme-price">
+        <span class="pikme-amount">299 ₽</span>
+        <span class="pikme-period">/ месяц</span>
+      </div>
+      <p class="pikme-desc">Все привилегии ниже сразу после оформления.</p>
+    </div>
+
+    <ul class="pikme-features-list">
+      <li>
+        <span class="feature-check">✓</span>
+        <div>
+          <strong>Эксклюзивные обучающие материалы</strong>
+          <span>Доступ к закрытым гайдам, урокам и секретам мастерства.</span>
+        </div>
+      </li>
+      <li>
+        <span class="feature-check">✓</span>
+        <div>
+          <strong>Кастомный цвет ника</strong>
+          <span>Выбирай из 8 пастельных оттенков для своего имени.</span>
+        </div>
+      </li>
+      <li>
+        <span class="feature-check">✓</span>
+        <div>
+          <strong>Уникальные плашки (12 стилей)</strong>
+          <span>Выделяйся в ленте, комментариях и на странице художников.</span>
+        </div>
+      </li>
+      <li>
+        <span class="feature-check">✓</span>
+        <div>
+          <strong>Значок Pikme+ везде</strong>
+          <span>Розовая плашка рядом с ником, подтверждающая статус.</span>
+        </div>
+      </li>
+      <li>
+        <span class="feature-check">✓</span>
+        <div>
+          <strong>Смена баннера профиля</strong>
+          <span>Загружай любую обложку для своего профиля.</span>
+        </div>
+      </li>
+      <li>
+        <span class="feature-check">✓</span>
+        <div>
+          <strong>До 6 картинок в одном посте</strong>
+          <span>Показывай процесс или серию работ в одной публикации (вместо 2).</span>
+        </div>
+      </li>
+      <li>
+        <span class="feature-check">✓</span>
+        <div>
+          <strong>Приоритетная поддержка</strong>
+          <span>Твои обращения решаются в первую очередь.</span>
+        </div>
+      </li>
+    </ul>
+
+    <div class="pikme-card-footer">
+      {% if current_user.is_authenticated and current_user.has_subscription %}
+        <div class="pikme-active-status">
+          <span class="badge-pikme">pikme</span>
+          <span>У вас уже есть активная подписка</span>
+        </div>
+        <a href="{{ url_for('profile') }}" class="btn btn-primary pikme-btn">Перейти в профиль</a>
+      {% else %}
+        <button type="button" class="btn btn-primary pikme-btn" onclick="alert('Модуль оплаты находится в разработке. Скоро вы сможете оформить подписку!');">
+          Оформить за 299 ₽
+        </button>
+        <p class="pikme-guarantee">Автопродление можно отключить в любой момент</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="pikme-faq">
+    <h2>Частые вопросы</h2>
+    <div class="faq-grid">
+      <div class="faq-item">
+        <h4>Как отменить подписку?</h4>
+        <p>Вы можете отключить автопродление в любой момент в настройках профиля.</p>
+      </div>
+      <div class="faq-item">
+        <h4>Когда активируются бонусы?</h4>
+        <p>Все привилегии Pikme+ становятся доступны сразу после успешной оплаты.</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

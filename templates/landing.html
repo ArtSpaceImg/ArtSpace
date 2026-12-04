@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Добро пожаловать — ArtSpace{% endblock %}
+
+{% block content %}
+<div class="landing-container">
+
+  <div class="landing-grid">
+    <!-- Левая часть: Изображение -->
+    <div class="landing-visual">
+      <div class="landing-image-wrapper">
+        <!-- Сюда можно положить вашу картинку. Если её нет, покажется заглушка -->
+        <img src="{{ url_for('static', filename='img/landing-art.png') }}"
+             alt="ArtSpace"
+             onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+        <div class="landing-fallback" style="display:none;">
+          <span>🎨</span>
+          <p>Твоё искусство<br>начинается здесь</p>
+        </div>
+      </div>
+      <!-- Декоративные элементы на фоне -->
+      <div class="deco-blob blob-1"></div>
+      <div class="deco-blob blob-2"></div>
+    </div>
+
+    <!-- Правая часть: Текст и кнопки -->
+    <div class="landing-content">
+      <div class="landing-badge">Сообщество художников</div>
+
+      <h1 class="landing-title">
+        Твори, делись,<br>
+        <span class="text-gradient">вдохновляйся</span>
+      </h1>
+
+      <p class="landing-subtitle">
+        Добро пожаловать в ArtSpace. Загружай свои работы, экспериментируй со стилями, общайся с авторами и получай фидбек от сообщества.
+      </p>
+
+      <div class="landing-features">
+        <div class="feature-item">
+          <div class="feature-icon">✨</div>
+          <div class="feature-text">
+            <strong>Загружай работы</strong>
+            <span>Делись своим творчеством с другими</span>
+          </div>
+        </div>
+        <div class="feature-item">
+          <div class="feature-icon">💬</div>
+          <div class="feature-text">
+            <strong>Общайся и вдохновляйся</strong>
+            <span>Получай фидбек и находи единомышленников</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="landing-actions">
+        <a href="{{ url_for('feed') }}" class="btn btn-primary landing-btn-main">
+          Перейти в ленту
+        </a>
+        {% if not current_user.is_authenticated %}
+          <a href="{{ url_for('register') }}" class="btn btn-ghost landing-btn-sec">
+            Создать аккаунт
+          </a>
+        {% endif %}
+      </div>
+
+      <div class="landing-links">
+        <a href="{{ url_for('artists') }}">Художники</a>
+        <span class="dot">·</span>
+        <a href="{{ url_for('learn') }}">Обучение</a>
+        <span class="dot">·</span>
+        <a href="https://t.me/arttspacee" target="_blank" rel="noopener">Telegram</a>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

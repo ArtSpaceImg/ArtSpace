@@ -22,6 +22,22 @@
     }[c]));
   }
 
+  function humanizeISO(iso) {
+      if (!iso) return '';
+      try {
+        const s  = iso.endsWith('Z') ? iso : iso + 'Z';
+        const dt = new Date(s);
+        if (isNaN(dt)) return '';
+        const sec = Math.floor((Date.now() - dt.getTime()) / 1000);
+        if (sec < 60)    return 'только что';
+        if (sec < 3600)  return Math.floor(sec / 60) + ' мин назад';
+        if (sec < 86400) return Math.floor(sec / 3600) + ' ч назад';
+        const days = Math.floor(sec / 86400);
+        if (days < 30)   return days + ' дн назад';
+        return dt.toLocaleDateString('ru-RU');
+      } catch (e) { return ''; }
+    }
+
   function hueOf(name) {
     return [...String(name || 'x')]
       .reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360;
@@ -577,22 +593,6 @@
     let currentArtwork    = null;
     const cache           = {};
 
-    function humanizeISO(iso) {
-      if (!iso) return '';
-      try {
-        const s  = iso.endsWith('Z') ? iso : iso + 'Z';
-        const dt = new Date(s);
-        if (isNaN(dt)) return '';
-        const sec = Math.floor((Date.now() - dt.getTime()) / 1000);
-        if (sec < 60)    return 'только что';
-        if (sec < 3600)  return Math.floor(sec / 60) + ' мин назад';
-        if (sec < 86400) return Math.floor(sec / 3600) + ' ч назад';
-        const days = Math.floor(sec / 86400);
-        if (days < 30)   return days + ' дн назад';
-        return dt.toLocaleDateString('ru-RU');
-      } catch (e) { return ''; }
-    }
-
         function renderComments(art) {
       lbComments.innerHTML = '';
       if (!art.comments || !art.comments.length) {
@@ -1023,5 +1023,258 @@
         savePlateBtn.disabled = false;
       }
     });
+  }
+
+  /* ================= Форма обратной связи ================= */
+  const contactForm = document.getElementById('contactForm');
+  if (contactForm) {
+    contactForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = contactForm.querySelector('button[type="submit"]');
+      const originalText = btn.textContent;
+
+      btn.disabled = true;
+      btn.textContent = 'Отправка...';
+
+      const formData = new FormData(contactForm);
+      const payload = Object.fromEntries(formData.entries());
+
+      try {
+        const res = await api('/contact', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          toast('Сообщение отправлено! Администратор свяжется с вами.');
+          contactForm.reset();
+        } else {
+          toast('Не удалось отправить сообщение', 'error');
+        }
+      } catch (err) {
+        toast('Ошибка сети. Попробуйте позже.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = originalText;
+      }
+    });
+  }
+
+  /* ================= Мессенджер (Чаты) ================= */
+  const chatSidebar = document.getElementById('chatSidebar');
+  const chatWindow = document.getElementById('chatWindow');
+  const chatPlaceholder = document.getElementById('chatPlaceholder');
+  const chatActive = document.getElementById('chatActive');
+  const chatMessages = document.getElementById('chatMessages');
+  const chatForm = document.getElementById('chatForm');
+  const chatInput = document.getElementById('chatInput');
+  const chatBackBtn = document.getElementById('chatBackBtn');
+  const messengerLayout = document.querySelector('.messenger-layout');
+
+  let currentPeerId = null;
+  let msgPollInterval = null;
+
+  if (chatSidebar && chatWindow) {
+    // 1. Переключение вкладок (Чаты / Пользователи)
+    const chatTabs = document.querySelectorAll('.chat-tab');
+    const chatLists = document.querySelectorAll('.chat-list');
+    chatTabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        chatTabs.forEach(t => t.classList.remove('active'));
+        chatLists.forEach(l => l.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById(tab.dataset.target).classList.add('active');
+      });
+    });
+
+    // 2. Поиск по списку
+    const chatSearch = document.getElementById('chatSearch');
+    if (chatSearch) {
+      chatSearch.addEventListener('input', e => {
+        const query = e.target.value.toLowerCase();
+        // Ищем в активном списке
+        const activeList = document.querySelector('.chat-list.active');
+        if (!activeList) return;
+        activeList.querySelectorAll('.chat-item').forEach(item => {
+          const name = item.dataset.peerName.toLowerCase();
+          item.style.display = name.includes(query) ? 'flex' : 'none';
+        });
+      });
+    }
+
+    // 3. Открытие чата
+    function openChat(peerId, peerName, peerAvatar, peerNameplate, peerColor) {
+      currentPeerId = peerId;
+      messengerLayout.classList.add('chat-open');
+      chatPlaceholder.style.display = 'none';
+      chatActive.style.display = 'flex';
+
+      const avatarEl = document.getElementById('chatPeerAvatar');
+      if (peerAvatar) {
+        avatarEl.innerHTML = `<img src="${escapeHtml(peerAvatar)}" alt="${escapeHtml(peerName)}" class="avatar-img">`;
+      } else {
+        avatarEl.innerHTML = escapeHtml(initialOf(peerName));
+      }
+      avatarEl.style.setProperty('--h', hueOf(peerName));
+
+      const peerInfo = document.getElementById('chatPeerLink');
+      // Очищаем старые классы и применяем новые
+      peerInfo.className = 'chat-peer-info nameplate-area';
+      if (peerNameplate) peerInfo.classList.add(peerNameplate);
+
+      const nameEl = document.getElementById('chatPeerName');
+      nameEl.textContent = peerName;
+      nameEl.style.color = peerColor ? peerColor : 'inherit';
+
+      chatMessages.innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px;">Загрузка...</div>';
+      loadMessages();
+
+      if (msgPollInterval) clearInterval(msgPollInterval);
+      msgPollInterval = setInterval(loadMessages, 3000);
+
+      chatInput.focus();
+    }
+
+    function closeChat() {
+      messengerLayout.classList.remove('chat-open');
+      currentPeerId = null;
+      if (msgPollInterval) clearInterval(msgPollInterval);
+      if (chatPlaceholder && chatActive) {
+        chatPlaceholder.style.display = 'flex';
+        chatActive.style.display = 'none';
+      }
+    }
+
+    // 4. Загрузка сообщений
+    async function loadMessages() {
+      if (!currentPeerId) return;
+      try {
+        const data = await api(`/api/chat/${currentPeerId}`, { method: 'GET' });
+        if (!data.ok) return;
+
+        const isScrolledToBottom = chatMessages.scrollHeight - chatMessages.scrollTop <= chatMessages.clientHeight + 50;
+
+        chatMessages.innerHTML = '';
+        if (data.messages.length === 0) {
+          chatMessages.innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px;">Напишите первое сообщение...</div>';
+        } else {
+          data.messages.forEach(m => {
+            const isMine = parseInt(m.sender_id, 10) === parseInt(window.ARTSPACE.userId, 10);
+            const time = humanizeISO(m.created_at);
+            const bubble = document.createElement('div');
+            bubble.className = `msg-bubble ${isMine ? 'mine' : 'theirs'}`;
+            bubble.innerHTML = `${escapeHtml(m.text)}<span class="msg-time">${time}</span>`;
+            chatMessages.appendChild(bubble);
+          });
+        }
+
+        // Автоскролл вниз, если пользователь был внизу
+        if (isScrolledToBottom) {
+          chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+      } catch (err) {
+        console.error('Ошибка загрузки сообщений', err);
+      }
+    }
+
+    // 5. Отправка сообщения
+    if (chatForm) {
+      chatForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        const text = chatInput.value.trim();
+        if (!text || !currentPeerId) return;
+
+        chatInput.value = '';
+
+        try {
+          const data = await api(`/api/chat/${currentPeerId}`, {
+            method: 'POST',
+            body: JSON.stringify({ text })
+          });
+          if (data.ok) {
+            loadMessages(); // Мгновенно обновляем
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+          }
+        } catch (err) {
+          toast('Не удалось отправить сообщение', 'error');
+          chatInput.value = text; // Возвращаем текст при ошибке
+        }
+      });
+    }
+
+    // 6. Обработка кликов
+    document.querySelectorAll('.chat-item').forEach(item => {
+      item.addEventListener('click', e => {
+        e.preventDefault();
+        openChat(
+          item.dataset.peerId,
+          item.dataset.peerName,
+          item.dataset.peerAvatar,
+          item.dataset.peerNameplate,
+          item.dataset.peerColor
+        );
+      });
+    });
+
+    // 7. Кнопка "Назад" на мобильных
+    if (chatBackBtn) {
+      chatBackBtn.addEventListener('click', () => {
+        messengerLayout.classList.remove('chat-open');
+        currentPeerId = null;
+        if (msgPollInterval) clearInterval(msgPollInterval);
+      });
+    }
+
+    // 7.1. Закрытие по ESC (работает на ПК)
+    document.addEventListener('keydown', e => {
+      // Если открыт лайтбокс, ESC должен закрывать его, а не чат
+      const lightbox = document.getElementById('lightbox');
+      if (lightbox && !lightbox.hidden) return;
+
+      if (e.key === 'Escape' && currentPeerId) {
+        closeChat();
+      }
+    });
+
+    // 8. Открытие чата из URL (если пришли из профиля: /chats?user=2)
+    const urlParams = new URLSearchParams(window.location.search);
+    const startUser = urlParams.get('user');
+    if (startUser) {
+      // Ищем пользователя в списке, чтобы взять его имя
+      const targetItem = document.querySelector(`.chat-item[data-peer-id="${startUser}"]`);
+      if (targetItem) {
+        openChat(targetItem.dataset.peerId, targetItem.dataset.peerName);
+      }
+    }
+  }
+
+    /* ================= Уведомления (Непрочитанные) ================= */
+  const unreadBadge = document.getElementById('unreadBadge');
+
+  async function checkUnread() {
+    if (!unreadBadge) return;
+    try {
+      // Если мы на странице чатов и открыт какой-то чат, не спамим запросами
+      if (document.querySelector('.messenger-layout') && document.querySelector('.messenger-layout').classList.contains('chat-open')) {
+        unreadBadge.style.display = 'none';
+        return;
+      }
+
+      const res = await fetch('/api/unread');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ok && data.count > 0) {
+          unreadBadge.textContent = data.count > 99 ? '99+' : data.count;
+          unreadBadge.style.display = 'inline-block';
+        } else {
+          unreadBadge.style.display = 'none';
+        }
+      }
+    } catch (err) {}
+  }
+
+  // Проверяем каждые 10 секунд
+  if (window.location.pathname !== '/chats') {
+    setInterval(checkUnread, 10000);
+    checkUnread(); // Первый запуск
   }
 })();

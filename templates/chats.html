@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Сообщения — ArtSpace{% endblock %}
+
+{% block content %}
+<div class="messenger-layout">
+
+    <!-- ЛЕВАЯ ПАНЕЛЬ: Поиск и Список -->
+    <aside class="chat-sidebar" id="chatSidebar">
+        <div class="chat-search-box">
+            <input type="text" id="chatSearch" placeholder="Поиск чатов или пользователей..." autocomplete="off">
+        </div>
+
+        <div class="chat-tabs">
+            <button class="chat-tab active" data-target="list-chats">Мои чаты</button>
+            <button class="chat-tab" data-target="list-users">Все пользователи</button>
+        </div>
+
+        <!-- Список существующих чатов -->
+        <div class="chat-list active" id="list-chats">
+            {% if not chat_list %}
+            <div class="empty-chats">У вас пока нет сообщений</div>
+            {% endif %}
+            {% for c in chat_list %}
+            <a href="#" class="chat-item"
+               data-peer-id="{{ c.peer_id }}"
+               data-peer-name="{{ c.peer_name }}"
+               data-peer-avatar="{{ c.peer_avatar or '' }}"
+               data-peer-nameplate="{{ c.peer_nameplate if c.peer_has_sub else '' }}"
+               data-peer-color="{{ c.peer_name_color if c.peer_has_sub else '' }}">
+                <div class="nameplate-area {{ c.peer_nameplate if c.peer_has_sub else '' }}"
+                     style="display:flex; align-items:center; gap:12px; width:100%;">
+                    <div class="avatar" style="--h: {{ c.peer_name|hue }}">
+                        {% if c.peer_avatar %}
+                        <img src="{{ c.peer_avatar }}" alt="{{ c.peer_name }}" class="avatar-img">
+                        {% else %}
+                        {{ c.peer_name|initial }}
+                        {% endif %}
+                    </div>
+                    <div class="chat-item-info">
+                        <div class="chat-item-name">{{ c.peer_name }}</div>
+                        <div class="chat-item-preview">
+                            {% if c.last_sender == current_user.id %}<span class="msg-you">Вы: </span>{% endif %}
+                            {{ c.last_msg or 'Нет сообщений' }}
+                        </div>
+                    </div>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+
+        <!-- Список всех пользователей для нового чата -->
+        <div class="chat-list" id="list-users">
+            {% for u in all_users %}
+            <a href="#" class="chat-item"
+               data-peer-id="{{ u.id }}"
+               data-peer-name="{{ u.name }}"
+               data-peer-avatar="{{ u.avatar_url or '' }}"
+               data-peer-nameplate="{{ u.nameplate if u.has_subscription else '' }}"
+               data-peer-color="{{ u.name_color if u.has_subscription else '' }}">
+                <div class="avatar" style="--h: {{ u.name|hue }}">
+                    {% if u.avatar_url %}
+                    <img src="{{ u.avatar_url }}" alt="{{ u.name }}" class="avatar-img">
+                    {% else %}
+                    {{ u.name|initial }}
+                    {% endif %}
+                </div>
+                <div class="chat-item-info">
+                    <div class="chat-item-name">{{ u.name }}</div>
+                    <div class="chat-item-preview">Начать диалог</div>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+    </aside>
+
+    <!-- ПРАВАЯ ПАНЕЛЬ: Окно чата -->
+    <section class="chat-window" id="chatWindow">
+        <!-- Заглушка, когда чат не выбран -->
+        <div class="chat-placeholder" id="chatPlaceholder">
+            <div class="chat-placeholder-icon">💬</div>
+            <h2>Выберите чат</h2>
+            <p>Выберите собеседника из списка слева или найдите нового пользователя.</p>
+        </div>
+
+        <!-- Активный чат (скрыт по умолчанию) -->
+        <div class="chat-active" id="chatActive" style="display:none;">
+            <header class="chat-header">
+                <button class="chat-back-btn" id="chatBackBtn">←</button>
+                <a href="#" id="chatPeerLink" class="chat-peer-info">
+                    <div class="avatar sm" id="chatPeerAvatar"></div>
+                    <div class="chat-peer-name" id="chatPeerName"></div>
+                </a>
+            </header>
+
+            <div class="chat-messages" id="chatMessages">
+                <!-- Сообщения загружаются через JS -->
+            </div>
+
+            <form class="chat-input-area" id="chatForm">
+                <input type="text" id="chatInput" placeholder="Написать сообщение..." autocomplete="off" required>
+                <button type="submit" class="chat-send-btn">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
+                         stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M22 2 11 13"/>
+                        <path d="M22 2l-7 20-4-9-9-4 20-7z"/>
+                    </svg>
+                </button>
+            </form>
+        </div>
+    </section>
+</div>
+{% endblock %}
