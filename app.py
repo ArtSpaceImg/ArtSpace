@@ -36,8 +36,18 @@ for _d in (INSTANCE_DIR, UPLOAD_DIR, AVATAR_DIR, BANNER_DIR):
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-artspace-secret")
-app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024
 app.permanent_session_lifetime = timedelta(days=30)
+
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
+
+app.config['PREFERRED_URL_SCHEME'] = 'https'
+# Если вы тестируете локально, это может сломать http://127.0.0.1
+# Поэтому лучше сделать так:
+if not app.debug:
+    app.config['PREFERRED_URL_SCHEME'] = 'https'
 
 SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
@@ -144,6 +154,7 @@ CREATE TABLE IF NOT EXISTS comments (
     artwork_id INTEGER NOT NULL,
     user_id    INTEGER NOT NULL,
     text       TEXT NOT NULL,
+    reply_to_id INTEGER REFERENCES comments(id),
     created_at TEXT NOT NULL,
     FOREIGN KEY (artwork_id) REFERENCES artworks(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id)    REFERENCES users(id)    ON DELETE CASCADE
@@ -205,7 +216,10 @@ CREATE TABLE IF NOT EXISTS messages (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     chat_id     INTEGER NOT NULL,
     sender_id   INTEGER NOT NULL,
-    text        TEXT NOT NULL,
+    text        TEXT NOT NULL DEFAULT '',
+    media_url   TEXT NOT NULL DEFAULT '',
+    media_type  TEXT NOT NULL DEFAULT '',
+    reply_to_id INTEGER REFERENCES messages(id),
     is_read     INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT NOT NULL,
     FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE,
@@ -213,6 +227,38 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,       -- кому пришло
+    actor_id    INTEGER NOT NULL,       -- кто сделал действие
+    type        TEXT NOT NULL,          -- 'like', 'comment', 'follow'
+    artwork_id  INTEGER,                -- с какой работой связано
+    is_read     INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS message_attachments (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id  INTEGER NOT NULL,
+    url         TEXT NOT NULL,
+    media_type  TEXT NOT NULL,
+    FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS suggestions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL,
+    link        TEXT NOT NULL DEFAULT '',
+    image       TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'pending',
+    created_at  TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 """
 
 
@@ -259,21 +305,43 @@ def init_db():
 
     db = sqlite3.connect(DB_PATH)
     db.executescript(SCHEMA)
-    _add_column_if_missing(db, "users", "bio", "TEXT NOT NULL DEFAULT ''")
-    _add_column_if_missing(db, "artworks", "description", "TEXT NOT NULL DEFAULT ''")
-    _add_column_if_missing(db, "users", "has_subscription", "INTEGER NOT NULL DEFAULT 0")
-    _add_column_if_missing(db, "users", "name_color", "TEXT NOT NULL DEFAULT ''")
-    _add_column_if_missing(db, "users", "nameplate", "TEXT NOT NULL DEFAULT ''")
-    _add_column_if_missing(db, "materials", "is_premium", "INTEGER NOT NULL DEFAULT 0")
-    # Backfill: у старых работ ещё нет записей в artwork_images
-    db.execute("""
-        INSERT INTO artwork_images (artwork_id, url, position)
-        SELECT a.id, a.image, 0 FROM artworks a
-        WHERE NOT EXISTS (
-            SELECT 1 FROM artwork_images ai WHERE ai.artwork_id = a.id
-        )
-    """)
     db.commit()
+
+    try:
+        # Проверяем таблицу messages
+        cols = {r[1] for r in db.execute("PRAGMA table_info(messages)")}
+        if "media_url" not in cols:
+            db.execute("ALTER TABLE messages ADD COLUMN media_url TEXT NOT NULL DEFAULT ''")
+        if "media_type" not in cols:
+            db.execute("ALTER TABLE messages ADD COLUMN media_type TEXT NOT NULL DEFAULT ''")
+
+        # Проверяем таблицу users на всякий случай (плашки и т.д.)
+        u_cols = {r[1] for r in db.execute("PRAGMA table_info(users)")}
+        for col, decl in [
+            ("bio", "TEXT NOT NULL DEFAULT ''"),
+            ("has_subscription", "INTEGER NOT NULL DEFAULT 0"),
+            ("name_color", "TEXT NOT NULL DEFAULT ''"),
+            ("nameplate", "TEXT NOT NULL DEFAULT ''")
+        ]:
+            if col not in u_cols:
+                db.execute(f"ALTER TABLE users ADD COLUMN {col} {decl}")
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS suggestions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                link TEXT NOT NULL DEFAULT '',
+                image TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        """)
+        db.commit()
+    except Exception as e:
+        print(f"Ошибка миграции: {e}")
 
     if db.execute("SELECT COUNT(*) AS c FROM users").fetchone() == 0:
         # Запускаем тестовые данные ТОЛЬКО если в .env есть ENABLE_DEMO_SEED=1
@@ -487,13 +555,8 @@ def humanize(value):
         dt = datetime.fromisoformat(value)
     except (TypeError, ValueError):
         return ""
-    sec = int((datetime.utcnow() - dt).total_seconds())
-    if sec < 60:    return "только что"
-    if sec < 3600:  return f"{sec // 60} мин назад"
-    if sec < 86400: return f"{sec // 3600} ч назад"
-    days = sec // 86400
-    if days < 30:   return f"{days} дн назад"
-    return dt.strftime("%d.%m.%Y")
+    # Возвращаем точное время: ДД.ММ.ГГГГ ЧЧ:ММ
+    return dt.strftime("%d.%m.%Y %H:%M")
 
 
 @app.template_filter("initial")
@@ -570,10 +633,13 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
     result = []
     for row in rows:
         comments = db.execute(
-            "SELECT c.id, c.user_id, c.text, c.created_at, "
+            "SELECT c.id, c.user_id, c.text, c.created_at, c.reply_to_id, "
             "       u.name AS author_name, u.avatar_url AS author_avatar, "
-            "       u.has_subscription, u.name_color, u.nameplate "
+            "       u.has_subscription, u.name_color, u.nameplate, "
+            "       rc.text AS reply_text, ru.name AS reply_author "
             "FROM comments c JOIN users u ON u.id = c.user_id "
+            "LEFT JOIN comments rc ON rc.id = c.reply_to_id "
+            "LEFT JOIN users ru ON ru.id = rc.user_id "
             "WHERE c.artwork_id = ? ORDER BY c.created_at ASC",
             (row["id"],)
         ).fetchall()
@@ -609,13 +675,26 @@ def fetch_artworks(user_id=None, sort="new", q="", author_id=None,
             "comments": [{
                 "id": c["id"],
                 "author_id": c["user_id"],
+                # Новые ключи (для лайтбокса и новых комментов)
+                "author": c["author_name"],
+                "avatar_url": c["author_avatar"] or "",
+                "has_subscription": bool(c["has_subscription"]),
+                "name_color": (c["name_color"] or "") if c["has_subscription"] else "",
+                "nameplate": (c["nameplate"] or "") if c["has_subscription"] else "",
+                # Старые ключи (для карточек в ленте)
                 "author_name": c["author_name"],
                 "author_avatar": c["author_avatar"] or "",
-                "text": c["text"],
-                "created_at": c["created_at"],
                 "author_has_subscription": bool(c["has_subscription"]),
                 "author_name_color": (c["name_color"] or "") if c["has_subscription"] else "",
                 "author_nameplate": (c["nameplate"] or "") if c["has_subscription"] else "",
+
+                "text": c["text"],
+                "created_at": c["created_at"],
+                "reply_to": {
+                    "id": c["reply_to_id"],  # <--- ДОБАВИТЬ ЭТУ СТРОКУ
+                    "text": c["reply_text"],
+                    "author": c["reply_author"]
+                } if c["reply_to_id"] else None
             } for c in comments],
         })
     return result
@@ -698,6 +777,7 @@ def landing():
     # if session.get("user_id"): return redirect(url_for("feed"))
     return render_template("landing.html")
 
+
 # ==================== Лента ====================
 @app.route("/feed")
 def feed():
@@ -711,8 +791,19 @@ def feed():
     artworks = fetch_artworks(
         user_id=session.get("user_id"), sort=sort, q=q, feed=feed_mode
     )
+
+    # НОВОЕ: Ищем пользователей по имени для выдачи на ленте
+    users = []
+    if q:
+        db = get_db()
+        users = db.execute(
+            "SELECT id, name, avatar_url, has_subscription, nameplate, name_color "
+            "FROM users WHERE name LIKE ? LIMIT 6", (f"%{q}%",)
+        ).fetchall()
+        users = [dict(u) for u in users]
+
     return render_template(
-        "index.html", artworks=artworks, sort=sort, q=q, feed=feed_mode
+        "index.html", artworks=artworks, sort=sort, q=q, feed=feed_mode, users=users
     )
 
 
@@ -949,42 +1040,71 @@ def _notify_followers(artwork_url, author_id, author_name, title,
 
 
 def _send_contact_email(sender_name, sender_email, message_text):
-    """Отправляет сообщение от пользователя администратору через SMTP."""
-    admin_email = os.environ.get("ADMIN_EMAIL", SMTP_USER)
-    if not admin_email:
-        print("[contact] ADMIN_EMAIL не задан в .env и SMTP_USER пуст")
-        return False
-
+    """Отправляет копию сообщения пользователю и уведомление администратору."""
     import smtplib
     from email.message import EmailMessage
 
-    msg = EmailMessage()
-    msg["Subject"] = f"ArtSpace: Сообщение от {sender_name}"
-    msg["From"] = SMTP_FROM
-    msg["To"] = admin_email
-    # В Reply-To ставим email отправителя, чтобы админ мог ответить прямо из почты
-    msg["Reply-To"] = sender_email
+    # 1. Письмо пользователю (Автоответ)
+    msg_user = EmailMessage()
+    msg_user["Subject"] = "ArtSpace: Копия вашего обращения"
+    msg_user["From"] = SMTP_FROM
+    msg_user["To"] = sender_email
 
-    text_body = (
-        f"Имя: {sender_name}\n"
-        f"Email: {sender_email}\n\n"
-        f"Сообщение:\n{message_text}"
-    )
-    msg.set_content(text_body)
+    html_user = f"""\
+    <!doctype html>
+    <html lang="ru">
+    <body style="margin:0;padding:24px;background:#f4f5f8;
+                 font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;">
+      <div style="max-width:520px;margin:0 auto;background:#fff;
+                  border-radius:16px;padding:32px;
+                  box-shadow:0 8px 24px -12px rgba(20,22,28,.15);">
+        <h2 style="margin:0 0 16px;color:#14161c;">Спасибо за обращение, {sender_name}!</h2>
+        <p style="color:#5b6070;font-size:15px;line-height:1.5;margin:0 0 20px;">
+          Мы получили ваше сообщение. Администраторы ArtSpace скоро свяжутся с вами.
+        </p>
+        <div style="background:#F6ECFF;padding:16px;border-radius:12px;border-left:4px solid #a485ff;">
+          <p style="margin:0;color:#6d6488;font-size:14px;font-style:italic;">
+            «{message_text}»
+          </p>
+        </div>
+        <p style="margin:24px 0 0;color:#8e93a4;font-size:13px;">
+          Это письмо сгенерировано автоматически. Отвечать на него не нужно.
+        </p>
+      </div>
+    </body>
+    </html>"""
+
+    msg_user.set_content(f"Спасибо за обращение, {sender_name}!\n\nВаше сообщение:\n{message_text}")
+    msg_user.add_alternative(html_user, subtype="html")
+
+    # 2. Письмо администратору
+    admin_email = os.environ.get("ADMIN_EMAIL", SMTP_USER)
+    msg_admin = None
+    if admin_email:
+        msg_admin = EmailMessage()
+        msg_admin["Subject"] = f"ArtSpace: Сообщение от {sender_name}"
+        msg_admin["From"] = SMTP_FROM
+        msg_admin["To"] = admin_email
+        msg_admin["Reply-To"] = sender_email
+        msg_admin.set_content(f"Имя: {sender_name}\nEmail: {sender_email}\n\nСообщение:\n{message_text}")
 
     try:
         if SMTP_USE_SSL:
             with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as s:
                 s.login(SMTP_USER, SMTP_PASS)
-                s.send_message(msg)
+                s.send_message(msg_user)
+                if msg_admin:
+                    s.send_message(msg_admin)
         else:
             with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
-                s.ehlo();
-                s.starttls();
+                s.ehlo()
+                s.starttls()
                 s.ehlo()
                 s.login(SMTP_USER, SMTP_PASS)
-                s.send_message(msg)
-        print(f"[contact] Сообщение от {sender_email} отправлено администратору")
+                s.send_message(msg_user)
+                if msg_admin:
+                    s.send_message(msg_admin)
+        print(f"[contact] Сообщения отправлены (автоответ на {sender_email})")
         return True
     except Exception as e:
         print(f"[contact] Ошибка SMTP: {e}")
@@ -1230,6 +1350,15 @@ def like(artwork_id):
         db.execute("DELETE FROM likes WHERE id=?", (exists["id"],))
     db.commit()
 
+    if liked and session["user_id"] != db.execute("SELECT user_id FROM artworks WHERE id=?", (artwork_id,)).fetchone()[
+        "user_id"]:
+        art_owner = db.execute("SELECT user_id FROM artworks WHERE id=?", (artwork_id,)).fetchone()["user_id"]
+        db.execute(
+            "INSERT INTO notifications (user_id, actor_id, type, artwork_id, created_at) VALUES (?, ?, 'like', ?, ?)",
+            (art_owner, session["user_id"], artwork_id, datetime.utcnow().isoformat())
+        )
+        db.commit()
+
     new_count = db.execute(
         "SELECT COUNT(*) AS c FROM likes WHERE artwork_id=?", (artwork_id,)
     ).fetchone()["c"]
@@ -1271,6 +1400,13 @@ def follow(user_id):
         db.execute("DELETE FROM follows WHERE id=?", (exists["id"],))
     db.commit()
 
+    if want and me != user_id:
+        db.execute(
+            "INSERT INTO notifications (user_id, actor_id, type, created_at) VALUES (?, ?, 'follow', ?)",
+            (user_id, me, datetime.utcnow().isoformat())
+        )
+        db.commit()
+
     followers = db.execute(
         "SELECT COUNT(*) AS c FROM follows WHERE following_id=?", (user_id,)
     ).fetchone()["c"]
@@ -1287,38 +1423,62 @@ def follow(user_id):
 def comment(artwork_id):
     data = request.get_json(silent=True) or {}
     text = (data.get("text") or "").strip()[:400]
-    if not text:
-        return jsonify({"ok": False, "error": "empty"}), 400
+    reply_to_id = data.get("reply_to_id")
+
+    if not text: return jsonify({"ok": False, "error": "empty"}), 400
 
     uid = session["user_id"]
     db = get_db()
-    if not db.execute("SELECT 1 FROM artworks WHERE id=?",
-                      (artwork_id,)).fetchone():
+    if not db.execute("SELECT 1 FROM artworks WHERE id=?", (artwork_id,)).fetchone():
         return jsonify({"ok": False, "error": "not_found"}), 404
 
     created = datetime.utcnow().isoformat()
     cur = db.execute(
-        "INSERT INTO comments (artwork_id, user_id, text, created_at) "
-        "VALUES (?, ?, ?, ?)", (artwork_id, uid, text, created)
+        "INSERT INTO comments (artwork_id, user_id, text, reply_to_id, created_at) "
+        "VALUES (?, ?, ?, ?, ?)", (artwork_id, uid, text, reply_to_id, created)
     )
+    comment_id = cur.lastrowid
+
+    # Логика уведомлений
+    art_owner = db.execute("SELECT user_id FROM artworks WHERE id=?", (artwork_id,)).fetchone()["user_id"]
+
+    if reply_to_id:
+        # Если это ответ, уведомляем автора оригинального комментария
+        parent = db.execute("SELECT user_id FROM comments WHERE id=?", (reply_to_id,)).fetchone()
+        if parent and parent["user_id"] != uid:
+            db.execute(
+                "INSERT INTO notifications (user_id, actor_id, type, artwork_id, comment_id, created_at) "
+                "VALUES (?, ?, 'reply', ?, ?, ?)",
+                (parent["user_id"], uid, artwork_id, comment_id, created)
+            )
+    else:
+        # Если это обычный комментарий, уведомляем автора работы
+        if art_owner != uid:
+            db.execute(
+                "INSERT INTO notifications (user_id, actor_id, type, artwork_id, comment_id, created_at) "
+                "VALUES (?, ?, 'comment', ?, ?, ?)",
+                (art_owner, uid, artwork_id, comment_id, created)
+            )
+
     db.commit()
 
-    row = db.execute(
-        "SELECT name, avatar_url, has_subscription, name_color, nameplate "
-        "FROM users WHERE id=?", (uid,)
-    ).fetchone()
+    row = db.execute("SELECT name, avatar_url, has_subscription, name_color, nameplate FROM users WHERE id=?",
+                     (uid,)).fetchone()
+    reply_data = None
+    if reply_to_id:
+        r_row = db.execute(
+            "SELECT text, u.name AS author FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id=?",
+            (reply_to_id,)).fetchone()
+        if r_row: reply_data = {"id": reply_to_id, "text": r_row["text"], "author": r_row["author"]}
 
     return jsonify({
         "ok": True,
         "comment": {
-            "id": cur.lastrowid,
-            "author": row["name"],
-            "avatar_url": row["avatar_url"] or "",
+            "id": comment_id, "author_id": uid, "author": row["name"], "avatar_url": row["avatar_url"] or "",
             "has_subscription": bool(row["has_subscription"]),
             "name_color": (row["name_color"] or "") if row["has_subscription"] else "",
             "nameplate": (row["nameplate"] or "") if row["has_subscription"] else "",
-            "text": text,
-            "created_at": created,
+            "text": text, "created_at": created, "reply_to": reply_data
         }
     })
 
@@ -1359,6 +1519,56 @@ def delete_comment(comment_id):
         return jsonify({"ok": False, "error": "forbidden"}), 403
 
     db.execute("DELETE FROM comments WHERE id=?", (comment_id,))
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/comment/<int:comment_id>/edit", methods=["POST"])
+@login_required
+def edit_comment(comment_id):
+    uid = session["user_id"]
+    db = get_db()
+    row = db.execute("SELECT user_id FROM comments WHERE id=?", (comment_id,)).fetchone()
+    if not row or (row["user_id"] != uid and session.get("role") != "admin"):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+
+    data = request.get_json(silent=True) or {}
+    text = (data.get("text") or "").strip()[:400]
+    if text:
+        db.execute("UPDATE comments SET text=? WHERE id=?", (text, comment_id))
+        db.commit()
+        return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": "empty"}), 400
+
+
+@app.route("/admin/user/<int:user_id>/toggle-admin", methods=["POST"])
+@admin_required
+def admin_toggle_admin(user_id):
+    # Защита от случайного лишения прав самого себя
+    if user_id == session["user_id"]:
+        return jsonify({"ok": False, "error": "self_demote"}), 400
+
+    db = get_db()
+    row = db.execute("SELECT role FROM users WHERE id=?", (user_id,)).fetchone()
+    if not row:
+        return jsonify({"ok": False, "error": "not_found"}), 404
+
+    new_role = 'user' if row["role"] == 'admin' else 'admin'
+    db.execute("UPDATE users SET role=? WHERE id=?", (new_role, user_id))
+    db.commit()
+    return jsonify({"ok": True, "is_admin": (new_role == "admin")})
+
+
+@app.route("/admin/user/<int:user_id>/delete", methods=["POST"])
+@admin_required
+def admin_delete_user(user_id):
+    # Защита от удаления самого себя
+    if user_id == session["user_id"]:
+        return jsonify({"ok": False, "error": "self_delete"}), 400
+
+    db = get_db()
+    # Благодаря ON DELETE CASCADE в схеме БД, удалятся все работы, комменты, лайки и чаты
+    db.execute("DELETE FROM users WHERE id=?", (user_id,))
     db.commit()
     return jsonify({"ok": True})
 
@@ -1490,7 +1700,10 @@ def profile_nameplate():
 @app.route("/artists")
 def artists():
     db = get_db()
-    rows = db.execute("""
+    q = request.args.get("q", "").strip()
+
+    # Базовый запрос (только те, у кого есть работы)
+    query = """
         SELECT u.id, u.name, u.avatar_url, u.role,
                u.has_subscription, u.name_color, u.nameplate,
                COUNT(DISTINCT a.id) AS artworks_count,
@@ -1502,16 +1715,19 @@ def artists():
                (SELECT COUNT(*) FROM follows WHERE following_id = u.id) AS followers_count
         FROM users u
         JOIN artworks a ON a.user_id = u.id
-        GROUP BY u.id
-        ORDER BY likes_total DESC, artworks_count DESC, u.name
-    """).fetchall()
+    """
+    params = []
+    if q:
+        query += " WHERE u.name LIKE ?"
+        params.append(f"%{q}%")
+
+    query += " GROUP BY u.id ORDER BY likes_total DESC, artworks_count DESC, u.name"
+    rows = db.execute(query, params).fetchall()
 
     me = session.get("user_id")
     followed_ids = set()
     if me:
-        for r in db.execute(
-                "SELECT following_id FROM follows WHERE follower_id=?", (me,)
-        ).fetchall():
+        for r in db.execute("SELECT following_id FROM follows WHERE follower_id=?", (me,)).fetchall():
             followed_ids.add(r["following_id"])
 
     artists_list = [{
@@ -1521,13 +1737,13 @@ def artists():
         "artworks_count": r["artworks_count"],
         "likes_total": r["likes_total"],
         "followers_count": r["followers_count"],
+        "is_admin": r["role"] == "admin",
+        "is_following_me": r["id"] in followed_ids,
         "has_subscription": bool(r["has_subscription"]),
         "name_color": (r["name_color"] or "") if r["has_subscription"] else "",
         "nameplate": (r["nameplate"] or "") if r["has_subscription"] else "",
-        "is_admin": r["role"] == "admin",
-        "is_following_me": r["id"] in followed_ids,
     } for r in rows]
-    return render_template("artists.html", artists=artists_list)
+    return render_template("artists.html", artists=artists_list, q=q)
 
 
 @app.route("/artwork/<int:artwork_id>")
@@ -1626,21 +1842,32 @@ def artist_following(user_id):
 
 
 @app.route("/pikme")
+@login_required
 def pikme():
     return render_template("pikme.html")
+
 
 # ==================== Обучение ====================
 @app.route("/learn")
 def learn():
+    q = request.args.get("q", "").strip()
     db = get_db()
-    rows = db.execute("""
+
+    sql = """
         SELECT m.id, m.user_id, m.title, m.description, m.image, m.link, 
                m.is_premium, m.created_at, u.name AS author_name
         FROM materials m JOIN users u ON u.id = m.user_id
-        ORDER BY m.created_at DESC
-    """).fetchall()
+    """
+    params = []
+    if q:
+        sql += " WHERE m.title LIKE ? OR m.description LIKE ? OR u.name LIKE ?"
+        like = f"%{q}%"
+        params = [like, like, like]
+    sql += " ORDER BY m.created_at DESC"
+
+    rows = db.execute(sql, params).fetchall()
     materials = [dict(r) for r in rows]
-    return render_template("learn.html", materials=materials)
+    return render_template("learn.html", materials=materials, q=q)
 
 
 @app.route("/learn/add", methods=["POST"])
@@ -1682,6 +1909,137 @@ def learn_delete(material_id):
     db.execute("DELETE FROM materials WHERE id=?", (material_id,))
     db.commit()
     return jsonify({"ok": True})
+
+
+@app.route("/suggest_article", methods=["POST"])
+@login_required
+def suggest_article():
+    title = (request.form.get("title") or "").strip()[:120]
+    description = (request.form.get("description") or "").strip()[:2000]
+    link = (request.form.get("link") or "").strip()
+    file = request.files.get("file")
+
+    if not title or not description:
+        flash("Название и описание обязательны.")
+        return redirect(url_for("learn"))
+
+    image_url = ""
+    if file and file.filename and _allowed(file.filename):
+        ext = file.filename.rsplit(".", 1)[1].lower()
+        fname = f"sug_{uuid.uuid4().hex}.{ext}"
+        file.save(os.path.join(UPLOAD_DIR, secure_filename(fname)))
+        image_url = url_for("static", filename=f"uploads/{fname}")
+
+    db = get_db()
+    cur = db.execute(
+        "INSERT INTO suggestions (user_id, title, description, link, image, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (session["user_id"], title, description, link, image_url, datetime.utcnow().isoformat())
+    )
+    sid = cur.lastrowid
+    db.commit()
+
+    # Отправляем письмо администратору
+    admin_email = os.environ.get("ADMIN_EMAIL", SMTP_USER)
+    if admin_email and SMTP_HOST:
+        import smtplib
+        from email.message import EmailMessage
+
+        # Получаем имя пользователя и ссылку на его профиль
+        db = get_db()
+        user_row = db.execute("SELECT name FROM users WHERE id=?", (session["user_id"],)).fetchone()
+        user_name = user_row["name"] if user_row else "Неизвестный"
+
+        # Формируем ссылку на профиль
+        if PUBLIC_URL:
+            profile_url = f"{PUBLIC_URL}/artist/{session['user_id']}"
+        else:
+            profile_url = url_for("artist_public", user_id=session["user_id"], _external=True)
+
+        approve_url = url_for("approve_suggestion", sid=sid, _external=True)
+
+        msg = EmailMessage()
+        msg["Subject"] = f"ArtSpace: Предложение статьи от {user_name}"
+        msg["From"] = SMTP_FROM
+        msg["To"] = admin_email
+
+        text_body = f"""
+        Пользователь {user_name} предложил статью:
+
+        Название: {title}
+        Описание: {description}
+        Ссылка: {link or 'нет'}
+
+        Профиль пользователя: {profile_url}
+
+        Для подтверждения публикации перейдите: {approve_url}
+        """
+
+        html_body = f"""
+        <html><body style="font-family: sans-serif; background: #f4f5f8; padding: 20px;">
+            <div style="max-width: 600px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 24px;">
+                <h2 style="margin-top:0; color:#14161c;">Предложение статьи</h2>
+                <p><strong>Автор:</strong> <a href="{profile_url}" style="color: #6d4cff;">{user_name}</a></p>
+                <p><strong>Название:</strong> {title}</p>
+                <p><strong>Описание:</strong><br>{description}</p>
+                <p><strong>Ссылка:</strong> <a href="{link}">{link or 'нет'}</a></p>
+                <p style="margin-top: 24px;">
+                    <a href="{approve_url}" style="background: #6d4cff; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold;">Опубликовать статью</a>
+                </p>
+            </div>
+        </body></html>
+        """
+
+        msg.set_content(text_body)
+        msg.add_alternative(html_body, subtype="html")
+
+        try:
+            if SMTP_USE_SSL:
+                with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+                    s.login(SMTP_USER, SMTP_PASS)
+                    s.send_message(msg)
+            else:
+                with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+                    s.ehlo();
+                    s.starttls();
+                    s.ehlo()
+                    s.login(SMTP_USER, SMTP_PASS)
+                    s.send_message(msg)
+        except Exception as e:
+            print(f"[suggest] Ошибка отправки: {e}")
+
+    flash("Спасибо! Ваша идея отправлена на рассмотрение.")
+    return redirect(url_for("learn"))
+
+
+@app.route("/admin/approve_suggestion/<int:sid>", methods=["GET", "POST"])
+def approve_suggestion(sid):
+    uid = session.get("user_id")
+    if not uid:
+        return redirect(url_for("login", next=request.path))
+
+    db = get_db()
+    user = db.execute("SELECT role FROM users WHERE id=?", (uid,)).fetchone()
+    if not user or user["role"] != "admin":
+        flash("У вас нет прав для этого действия.")
+        return redirect(url_for("landing"))  # <--- ИСПРАВЛЕНО ТУТ
+
+    sug = db.execute("SELECT * FROM suggestions WHERE id=?", (sid,)).fetchone()
+    if not sug:
+        abort(404)
+
+    if request.method == "POST":
+        db.execute(
+            "INSERT INTO materials (user_id, title, description, image, link, is_premium, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 0, ?)",
+            (sug["user_id"], sug["title"], sug["description"], sug["image"], sug["link"], datetime.utcnow().isoformat())
+        )
+        db.execute("DELETE FROM suggestions WHERE id=?", (sid,))
+        db.commit()
+        flash("Статья успешно опубликована!")
+        return redirect(url_for("learn"))
+
+    return render_template("approve_suggestion.html", suggestion=sug)
 
 
 # ==================== Админ ====================
@@ -1754,89 +2112,55 @@ def chats():
     db = get_db()
     uid = session["user_id"]
 
+    # 1. Получаем существующие чаты
     rows = db.execute("""
         SELECT c.id AS chat_id, c.updated_at,
                u.id AS peer_id, u.name AS peer_name, u.avatar_url AS peer_avatar,
                u.has_subscription AS peer_has_sub, u.nameplate AS peer_nameplate, u.name_color AS peer_name_color,
                (SELECT text FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1) AS last_msg,
-               (SELECT sender_id FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1) AS last_sender
+               (SELECT id FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1) AS last_msg_id,
+               (SELECT sender_id FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1) AS last_sender,
+               (SELECT is_read FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1) AS last_is_read,
+               (SELECT COUNT(*) FROM messages WHERE chat_id = c.id AND sender_id != ? AND is_read = 0) AS unread_count,
+               (SELECT COUNT(*) FROM message_attachments WHERE message_id = (SELECT id FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1)) AS last_has_media
         FROM chats c
         JOIN users u ON u.id = CASE WHEN c.user1_id = ? THEN c.user2_id ELSE c.user1_id END
         WHERE c.user1_id = ? OR c.user2_id = ?
         ORDER BY c.updated_at DESC
+    """, (uid, uid, uid, uid)).fetchall()
+
+    chat_list = []
+    for r in rows:
+        d = dict(r)
+        # Если текста нет, но есть вложение — подставляем "Вложение"
+        if not d["last_msg"] and d["last_has_media"] > 0:
+            d["last_msg"] = "Вложение"
+        elif not d["last_msg"]:
+            d["last_msg"] = "Нет сообщений"
+        chat_list.append(d)
+
+    # 2. Получаем всех пользователей
+    users_rows = db.execute("""
+        SELECT u.id, u.name, u.avatar_url, u.has_subscription, u.nameplate, u.name_color,
+               m.text AS last_msg, m.id AS last_msg_id, m.sender_id AS last_sender, 
+               m.is_read AS last_is_read, m.created_at AS last_created_at,
+               (SELECT COUNT(*) FROM message_attachments WHERE message_id = m.id) AS last_has_media
+        FROM users u
+        LEFT JOIN chats c ON (c.user1_id = ? AND c.user2_id = u.id) OR (c.user1_id = u.id AND c.user2_id = ?)
+        LEFT JOIN messages m ON m.id = (
+            SELECT id FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1
+        )
+        WHERE u.id != ?
     """, (uid, uid, uid)).fetchall()
 
-    chat_list = [dict(r) for r in rows]
+    all_users = []
+    for u in users_rows:
+        u_dict = dict(u)
+        if not u_dict["last_msg"] and u_dict["last_has_media"] > 0:
+            u_dict["last_msg"] = "Вложение"
+        all_users.append(u_dict)
 
-    users = db.execute(
-        "SELECT id, name, avatar_url, has_subscription, nameplate, name_color "
-        "FROM users WHERE id != ?", (uid,)
-    ).fetchall()
-
-    return render_template("chats.html", chat_list=chat_list, all_users=[dict(u) for u in users])
-
-
-@app.route("/api/chat/<int:peer_id>", methods=["GET", "POST"])
-@login_required
-def api_chat(peer_id):
-    uid = session["user_id"]
-    if peer_id == uid:
-        return jsonify({"ok": False, "error": "self_chat"}), 400
-
-    chat_id = get_or_create_chat(uid, peer_id)
-    if not chat_id:
-        return jsonify({"ok": False, "error": "invalid_chat"}), 400
-
-    db = get_db()
-
-    if request.method == "POST":
-        # Отправка сообщения
-        data = request.get_json(silent=True) or {}
-        text = (data.get("text") or "").strip()
-        if not text:
-            return jsonify({"ok": False, "error": "empty"}), 400
-
-        now = datetime.utcnow().isoformat()
-        cur = db.execute(
-            "INSERT INTO messages (chat_id, sender_id, text, created_at) "
-            "VALUES (?, ?, ?, ?)", (chat_id, uid, text[:2000], now)
-        )
-        db.execute("UPDATE chats SET updated_at=? WHERE id=?", (now, chat_id))
-        db.commit()
-
-        return jsonify({
-            "ok": True,
-            "message": {
-                "id": cur.lastrowid,
-                "sender_id": uid,
-                "text": text[:2000],
-                "created_at": now
-            }
-        })
-
-    else:
-        # Получение сообщений
-        # Помечаем входящие как прочитанные
-        db.execute("UPDATE messages SET is_read=1 WHERE chat_id=? AND sender_id!=?", (chat_id, uid))
-        db.commit()
-
-        rows = db.execute(
-            "SELECT m.id, m.sender_id, m.text, m.created_at, u.name AS sender_name "
-            "FROM messages m JOIN users u ON u.id = m.sender_id "
-            "WHERE m.chat_id = ? ORDER BY m.id ASC", (chat_id,)
-        ).fetchall()
-
-        # Данные собеседника
-        peer = db.execute(
-            "SELECT name, avatar_url, has_subscription, nameplate, name_color "
-            "FROM users WHERE id=?", (peer_id,)
-        ).fetchone()
-
-        return jsonify({
-            "ok": True,
-            "messages": [dict(r) for r in rows],
-            "peer": dict(peer)
-        })
+    return render_template("chats.html", chat_list=chat_list, all_users=all_users)
 
 
 @app.route("/api/unread")
@@ -1844,13 +2168,191 @@ def api_chat(peer_id):
 def api_unread():
     db = get_db()
     uid = session["user_id"]
-    count = db.execute("""
+    # Считаем только те, где is_read = 0
+    msgs = db.execute("""
         SELECT COUNT(*) AS c FROM messages m
         JOIN chats c ON c.id = m.chat_id
-        WHERE (c.user1_id = ? OR c.user2_id = ?) 
-          AND m.sender_id != ? AND m.is_read = 0
+        WHERE (c.user1_id = ? OR c.user2_id = ?) AND m.sender_id != ? AND m.is_read = 0
     """, (uid, uid, uid)).fetchone()["c"]
-    return jsonify({"ok": True, "count": count})
+    notifs = db.execute("SELECT COUNT(*) AS c FROM notifications WHERE user_id=? AND is_read=0", (uid,)).fetchone()["c"]
+    return jsonify({"ok": True, "messages": msgs, "notifications": notifs})
+
+
+@app.route("/api/chat/<int:peer_id>/read", methods=["POST"])
+@login_required
+def api_chat_read(peer_id):
+    uid = session["user_id"]
+    chat_id = get_or_create_chat(uid, peer_id)
+    if chat_id:
+        db = get_db()
+        db.execute("UPDATE messages SET is_read=1 WHERE chat_id=? AND sender_id!=?", (chat_id, uid))
+        db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/chat/<int:peer_id>", methods=["GET", "POST"])
+@login_required
+def api_chat(peer_id):
+    uid = session["user_id"]
+    if peer_id == uid: return jsonify({"ok": False, "error": "self_chat"}), 400
+    chat_id = get_or_create_chat(uid, peer_id)
+    if not chat_id: return jsonify({"ok": False, "error": "invalid_chat"}), 400
+    db = get_db()
+
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        text = (data.get("text") or "").strip()
+        files_data = data.get("files", [])
+        reply_to_id = data.get("reply_to_id")  # Получаем ID сообщения, на которое отвечаем
+
+        if not text and not files_data:
+            return jsonify({"ok": False, "error": "empty"}), 400
+
+        now = datetime.utcnow().isoformat()
+        cur = db.execute(
+            "INSERT INTO messages (chat_id, sender_id, text, reply_to_id, created_at) VALUES (?, ?, ?, ?, ?)",
+            (chat_id, uid, text[:2000], reply_to_id, now)
+        )
+        msg_id = cur.lastrowid
+
+        for f in files_data:
+            db.execute("INSERT INTO message_attachments (message_id, url, media_type) VALUES (?, ?, ?)",
+                       (msg_id, f["url"], f["type"]))
+
+        db.execute("UPDATE messages SET is_read=1 WHERE chat_id=? AND sender_id!=?", (chat_id, uid))
+        db.execute("UPDATE chats SET updated_at=? WHERE id=?", (now, chat_id))
+        db.commit()
+        return jsonify({"ok": True, "message": {"id": msg_id}})
+    else:
+        unread = db.execute(
+            "SELECT id FROM messages WHERE chat_id=? AND sender_id!=? AND is_read=0 ORDER BY id ASC LIMIT 1",
+            (chat_id, uid)).fetchone()
+        unread_id = unread["id"] if unread else None
+
+        # Запрос с JOIN для получения данных о сообщении, на которое отвечают
+        rows = db.execute("""
+                SELECT m.id, m.sender_id, m.text, m.created_at, m.is_read, m.reply_to_id,
+                       u.name AS sender_name,
+                       r.text AS reply_text, r.media_url AS reply_media, r.sender_id AS reply_sender_id,
+                       ru.name AS reply_sender_name
+                FROM messages m 
+                JOIN users u ON u.id = m.sender_id 
+                LEFT JOIN messages r ON r.id = m.reply_to_id
+                LEFT JOIN users ru ON ru.id = r.sender_id
+                WHERE m.chat_id = ? ORDER BY m.id ASC
+            """, (chat_id,)).fetchall()
+
+        messages = []
+        for r in rows:
+            m = dict(r)
+            atts = db.execute("SELECT url, media_type FROM message_attachments WHERE message_id=?",
+                              (m["id"],)).fetchall()
+            m["attachments"] = [dict(a) for a in atts]
+
+            if m["reply_to_id"]:
+                m["reply_to"] = {
+                    "id": m["reply_to_id"],
+                    "text": m["reply_text"] or "",
+                    "media": m["reply_media"] or "",
+                    "sender_name": m["reply_sender_name"] or ""
+                }
+            messages.append(m)
+
+        peer = db.execute("SELECT name, avatar_url FROM users WHERE id=?", (peer_id,)).fetchone()
+        return jsonify({"ok": True, "messages": messages, "peer": dict(peer), "unread_id": unread_id})
+
+
+@app.route("/api/chat/<int:peer_id>/read_until", methods=["POST"])
+@login_required
+def api_chat_read_until(peer_id):
+    uid = session["user_id"]
+    data = request.get_json(silent=True) or {}
+    max_id = data.get("message_id")
+    if not max_id: return jsonify({"ok": False, "error": "no_id"}), 400
+
+    chat_id = get_or_create_chat(uid, peer_id)
+    db = get_db()
+
+    # Помечаем прочитанными ВСЕ сообщения от собеседника до этого ID
+    db.execute("UPDATE messages SET is_read=1 WHERE chat_id=? AND sender_id!=? AND id<=?", (chat_id, uid, max_id))
+    db.commit()
+
+    # Считаем новые непрочитанные
+    chat_unread = db.execute("SELECT COUNT(*) AS c FROM messages WHERE chat_id=? AND sender_id!=? AND is_read=0",
+                             (chat_id, uid)).fetchone()["c"]
+    total_msgs = db.execute("""
+        SELECT COUNT(*) AS c FROM messages m
+        JOIN chats c ON c.id = m.chat_id
+        WHERE (c.user1_id = ? OR c.user2_id = ?) AND m.sender_id != ? AND m.is_read = 0
+    """, (uid, uid, uid)).fetchone()["c"]
+    notifs = db.execute("SELECT COUNT(*) AS c FROM notifications WHERE user_id=? AND is_read=0", (uid,)).fetchone()["c"]
+
+    return jsonify({"ok": True, "chat_unread": chat_unread, "total_msgs": total_msgs, "notifs": notifs})
+
+
+@app.route("/api/notifications")
+@login_required
+def api_notifications():
+    db = get_db()
+    uid = session["user_id"]
+    rows = db.execute("""
+        SELECT n.*, u.name AS actor_name, u.avatar_url AS actor_avatar, a.image AS artwork_image, n.comment_id,
+               (SELECT text FROM comments WHERE artwork_id = n.artwork_id AND user_id = n.actor_id ORDER BY id DESC LIMIT 1) AS comment_text
+        FROM notifications n
+        JOIN users u ON u.id = n.actor_id
+        LEFT JOIN artworks a ON a.id = n.artwork_id
+        WHERE n.user_id = ? ORDER BY n.id DESC LIMIT 50
+    """, (uid,)).fetchall()
+    db.execute("UPDATE notifications SET is_read=1 WHERE user_id=?", (uid,))
+    db.commit()
+    return jsonify({"ok": True, "notifications": [dict(r) for r in rows]})
+
+
+@app.route("/api/upload_media", methods=["POST"])
+@login_required
+def upload_media():
+    file = request.files.get("file")
+    if not file or not file.filename: return jsonify({"ok": False}), 400
+
+    ext = file.filename.rsplit(".", 1)[1].lower()
+    if ext not in {"jpg", "jpeg", "png", "gif", "webp", "mp4", "webm", "mov", "m4v"}:
+        return jsonify({"ok": False, "error": "bad_ext"}), 400
+
+    fname = f"chat_{uuid.uuid4().hex}.{ext}"
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    file.save(os.path.join(UPLOAD_DIR, secure_filename(fname)))
+
+    url = url_for("static", filename=f"uploads/{fname}")
+    mtype = "video" if ext in {"mp4", "webm", "mov", "m4v"} else "image"
+
+    return jsonify({"ok": True, "url": url, "type": mtype})
+
+
+@app.route("/api/chat/message/<int:msg_id>/delete", methods=["POST"])
+@login_required
+def delete_message(msg_id):
+    db = get_db()
+    row = db.execute("SELECT sender_id FROM messages WHERE id=?", (msg_id,)).fetchone()
+    if row and row["sender_id"] == session["user_id"]:
+        db.execute("DELETE FROM messages WHERE id=?", (msg_id,))
+        db.commit()
+        return jsonify({"ok": True})
+    return jsonify({"ok": False}), 403
+
+
+@app.route("/api/chat/message/<int:msg_id>/edit", methods=["POST"])
+@login_required
+def edit_message(msg_id):
+    db = get_db()
+    row = db.execute("SELECT sender_id FROM messages WHERE id=?", (msg_id,)).fetchone()
+    if row and row["sender_id"] == session["user_id"]:
+        data = request.get_json()
+        text = (data.get("text") or "").strip()
+        if text:
+            db.execute("UPDATE messages SET text=? WHERE id=?", (text, msg_id))
+            db.commit()
+            return jsonify({"ok": True})
+    return jsonify({"ok": False}), 403
 
 
 _bootstrap_admin()

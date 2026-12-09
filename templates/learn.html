@@ -7,47 +7,41 @@
     <p>Уроки, гайды и материалы для художников.</p>
 </section>
 
+<!-- Поиск -->
+<div class="toolbar" style="margin-bottom: 24px;">
+    <form class="search" action="{{ url_for('learn') }}" method="get" style="max-width: 100%;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+             stroke-linecap="round">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m20 20-3.5-3.5"/>
+        </svg>
+        <input type="search" name="q" value="{{ q or '' }}" placeholder="Поиск по названию, описанию или автору..."
+               autocomplete="off">
+    </form>
+</div>
+
 {% with messages = get_flashed_messages() %}
 {% if messages %}
-<div class="flash" style="margin-bottom:16px;">{{ messages|join(' ') }}</div>
-{% endif %}
+<div class="flash" style="margin-bottom:16px;">{{ messages|join(' ') }}</div>{% endif %}
 {% endwith %}
 
 {% if current_user.is_admin %}
 <details class="panel admin-add-panel">
     <summary class="panel-title">+ Добавить материал <span class="hint">(только для админа)</span></summary>
-    <form method="post" action="{{ url_for('learn_add') }}"
-          enctype="multipart/form-data" class="form-grid"
-          style="margin-top:14px; max-width:none;">
-        <label class="field">
-            <span>Название</span>
-            <input name="title" required maxlength="120"
-                   placeholder="Например: «Основы цветовой композиции»">
-        </label>
-        <label class="field">
-            <span>Описание</span>
-            <textarea name="description" maxlength="2000" rows="4"
-                      placeholder="Краткое описание материала…"></textarea>
-        </label>
-        <label class="field">
-            <span>Обложка (файл, опционально)</span>
-            <input type="file" name="file" accept="image/*">
-        </label>
-        <label class="field">
-            <span>…или ссылка на обложку</span>
-            <input name="image" type="url" placeholder="https://example.com/cover.jpg">
-        </label>
-        <label class="field">
-            <span>Ссылка на материал (опционально)</span>
-            <input name="link" type="url" placeholder="https://example.com/lesson">
-        </label>
-        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:8px;">
+    <form method="post" action="{{ url_for('learn_add') }}" enctype="multipart/form-data" class="form-grid"
+          style="margin-top:14px; max-width:none; width:100%;">
+        <label class="field"><span>Название</span><input name="title" required maxlength="120"></label>
+        <label class="field"><span>Описание</span><textarea name="description" maxlength="2000"
+                                                            rows="4"></textarea></label>
+        <label class="field"><span>Обложка (файл)</span><input type="file" name="file" accept="image/*"></label>
+        <label class="field"><span>Ссылка на материал</span><input name="link" type="url"></label>
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
             <input type="checkbox" name="is_premium" value="1"
                    style="width:18px; height:18px; accent-color:var(--accent);">
-            <span style="font-size:14px; font-weight:600; color:var(--text);">Эксклюзив для подписчиков Pikme+</span>
+            <span style="font-size:14px; font-weight:600;">Эксклюзив для Pikme+</span>
         </label>
         <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Добавить материал</button>
+            <button type="submit" class="btn btn-primary">Добавить</button>
         </div>
     </form>
 </details>
@@ -55,33 +49,20 @@
 
 <section class="materials-grid">
     {% if not materials %}
-    <div class="empty">
-        <h3>Пока нет материалов</h3>
-        <p>
-            {% if current_user.is_admin %}
-            Добавьте первый — он появится здесь.
-            {% else %}
-            Скоро здесь появятся уроки и гайды.
-            {% endif %}
-        </p>
-    </div>
+    <div class="empty"><h3>Ничего не найдено</h3>
+        <p>Попробуйте изменить запрос.</p></div>
     {% endif %}
 
     {% for m in materials %}
-    {% set is_locked = m.is_premium and not current_user.has_subscription %}
+    {% set is_locked = m.is_premium and not current_user.has_subscription and not current_user.is_admin %}
 
-    <article class="material-card {% if m.image %}{% else %}no-cover{% endif %} {% if is_locked %}locked{% endif %}"
+    <article class="material-card {% if not m.image %}no-cover{% endif %} {% if is_locked %}locked{% endif %}"
              data-material-id="{{ m.id }}">
-
         <div class="material-cover">
-            {% if m.image %}
-            <img src="{{ m.image }}" alt="{{ m.title }}" loading="lazy">
-            {% endif %}
+            {% if m.image %}<img src="{{ m.image }}" alt="{{ m.title }}" loading="lazy">{% endif %}
 
             {% if m.is_premium %}
-            <div class="material-premium-badge" title="Эксклюзив Pikme+">
-                <span class="badge-pikme">pikme</span>
-            </div>
+            <div class="material-premium-badge"><span class="badge-pikme">pikme</span></div>
             {% endif %}
 
             {% if is_locked %}
@@ -94,51 +75,42 @@
 
         <div class="material-body">
             <h3 class="material-title">
-                {% if is_locked %}
-                <span class="locked-text">Эксклюзивный материал</span>
-                {% else %}
-                {{ m.title }}
-                {% endif %}
+                {% if is_locked %}Эксклюзивный материал{% else %}{{ m.title }}{% endif %}
             </h3>
-
             {% if m.description %}
             <p class="material-desc {% if is_locked %}locked-text{% endif %}">
-                {% if is_locked %}
-                Этот материал доступен только пользователям с активной подпиской Pikme+. Оформите подписку, чтобы
-                получить полный доступ.
-                {% else %}
-                {{ m.description }}
-                {% endif %}
+                {% if is_locked %}Этот материал доступен только пользователям с активной подпиской Pikme+. Оформите
+                подписку, чтобы получить полный доступ.{% else %}{{ m.description }}{% endif %}
             </p>
             {% endif %}
         </div>
 
         <div class="material-footer">
-            <span class="hint">{{ m.created_at|humanize }} · {{ m.author_name }}</span>
-
+        <span class="hint">
+          {{ m.created_at|humanize }} ·
+          <a href="{{ url_for('artist_public', user_id=m.user_id) }}" style="color:var(--accent); font-weight:600;">{{ m.author_name }}</a>
+        </span>
             <div class="material-actions">
                 {% if is_locked %}
-                <a href="{{ url_for('pikme') }}" class="btn btn-primary btn-sm" style="background:var(--rose); border-color:var(--rose);">
-                    Получить Pikme+
-                </a>
+                <a href="{{ url_for('pikme') }}" class="btn btn-primary btn-sm"
+                   style="background:var(--rose); border-color:var(--rose);">Получить Pikme+</a>
                 {% else %}
-                {% if m.link %}
-                <a href="{{ m.link }}" target="_blank" rel="noopener"
-                   class="btn btn-primary btn-sm">Открыть</a>
-                {% endif %}
+                <button type="button" class="btn btn-ghost btn-sm read-article-btn"
+                        data-title="{{ m.title }}"
+                        data-desc="{{ m.description }}"
+                        data-image="{{ m.image or '' }}">Читать
+                </button>
+                {% if m.link %}<a href="{{ m.link }}" target="_blank" class="btn btn-primary btn-sm">Открыть</a>{% endif
+                %}
                 {% endif %}
 
                 {% if current_user.is_admin %}
-                <button type="button" class="icon-btn"
-                        data-action="delete-material"
-                        data-material-id="{{ m.id }}"
-                        title="Удалить материал">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none"
-                         stroke="currentColor" stroke-width="1.9"
+                <button type="button" class="icon-btn" data-action="delete-material" data-material-id="{{ m.id }}"
+                        title="Удалить">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
                          stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M3 6h18"/>
-                        <path d="M8 6V4h8v2"/>
-                        <path d="M6 6l1 14h10l1-14"/>
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
                     </svg>
                 </button>
                 {% endif %}
@@ -147,4 +119,34 @@
     </article>
     {% endfor %}
 </section>
+
+<!-- Форма предложения -->
+<section class="panel" style="margin-top: 40px;">
+    <h2 class="panel-title">Предложить статью</h2>
+    <form method="post" action="{{ url_for('suggest_article') }}" enctype="multipart/form-data" class="form-grid"
+          style="width:100%; max-width:none;">
+        <label class="field"><span>Название</span><input name="title" required maxlength="120"></label>
+        <label class="field"><span>Описание</span><textarea name="description" required maxlength="2000"
+                                                            rows="4"></textarea></label>
+        <label class="field"><span>Ссылка</span><input name="link" type="url"></label>
+        <label class="field"><span>Обложка</span><input type="file" name="file" accept="image/*"></label>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Отправить</button>
+        </div>
+    </form>
+</section>
+
+<!-- Модалка для чтения -->
+<div class="modal" id="articleModal" hidden>
+    <div class="modal-backdrop" id="articleModalBackdrop"></div>
+    <div class="modal-card" style="width: min(800px, 100%); max-height: 90vh;">
+        <h2 id="artModalTitle" style="margin-bottom:12px;"></h2>
+        <div id="artModalImage" style="margin-bottom:16px;"></div>
+        <p id="artModalDesc"
+           style="white-space: pre-wrap; line-height:1.6; font-size:15px; overflow-y:auto; flex:1;"></p>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="closeArticleModal">Закрыть</button>
+        </div>
+    </div>
+</div>
 {% endblock %}

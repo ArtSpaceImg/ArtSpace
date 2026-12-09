@@ -3,10 +3,12 @@
 
 {% block content %}
 <section class="profile-hero">
-    <div class="banner" data-role="profile-banner"
-         {% if current_user.banner_url %}style="background-image:url('{{ current_user.banner_url }}')" {% endif %}>
-    </div>
-
+  {% if current_user.has_subscription and current_user.banner_url %}
+    <div class="banner" data-role="profile-banner" style="background-image:url('{{ current_user.banner_url }}')"></div>
+  {% else %}
+    <div class="banner" data-role="profile-banner"></div>
+  {% endif %}
+  <!-- ... остальной код profile-header ... -->
     <div class="profile-header">
         <div class="profile-avatar avatar" data-role="current-avatar"
              style="--h: {{ current_user.name|hue }}">
@@ -45,9 +47,9 @@
 
 
         <div class="profile-actions">
-            <a href="#profile-settings" class="btn btn-ghost btn-sm mobile-settings-btn">
-                ⚙️ Настройки
-            </a>
+<!--            <a href="#profile-settings" class="btn btn-ghost btn-sm mobile-settings-btn">-->
+<!--                ⚙️ Настройки-->
+<!--            </a>-->
             <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm"
                data-action="logout" data-confirm="1">Выйти</a>
         </div>
@@ -228,5 +230,42 @@
             {% for art in artworks %}{% include "_card.html" %}{% endfor %}
         </div>
     </section>
+</div>
+
+<!-- Модалка выбора плашки -->
+<div class="modal" id="nameplateModal" hidden>
+  <div class="modal-backdrop" data-plate-close></div>
+  <div class="modal-card" role="dialog" aria-modal="true" style="width:min(600px,100%)">
+    <h2>Стиль Pikme+</h2>
+    <p class="hint" style="margin-bottom:0;">Выберите эффект, который будет отображаться на ваших карточках и комментариях.</p>
+
+    <div class="plates-grid">
+      {% set plates = [
+        ('plate-1', 'Rose'), ('plate-2', 'Amethyst'), ('plate-3', 'Ocean'),
+        ('plate-4', 'Emerald'), ('plate-5', 'Sunset'), ('plate-6', 'Gold'),
+        ('plate-7', 'Crimson'), ('plate-8', 'Mint'), ('plate-9', 'Cyber'),
+        ('plate-10', 'Galaxy'), ('plate-11', 'Frost'), ('plate-12', 'Obsidian'),
+        ('plate-13', 'Lava'), ('plate-14', 'Sky'), ('plate-15', 'Void'),
+        ('plate-16', 'Toxic'), ('plate-17', 'Neon'), ('plate-18', 'Retro'),
+        ('plate-19', 'Checker'), ('plate-20', 'Aurora')
+      ] %}
+      {% for code, name in plates %}
+        <div class="plate-option {{ code }}{% if current_user.nameplate == code %} active{% endif %}"
+             data-plate="{{ code }}">
+          <span>{{ name }}</span>
+        </div>
+      {% endfor %}
+      <div class="plate-option{% if not current_user.nameplate %} active{% endif %}"
+           data-plate=""
+           style="background:var(--bg-soft-2); border:1px dashed var(--border-strong);">
+        <span>Без эффекта</span>
+      </div>
+    </div>
+
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" data-plate-close>Отмена</button>
+      <button type="button" class="btn btn-primary" id="saveNameplate">Сохранить</button>
+    </div>
+  </div>
 </div>
 {% endblock %}

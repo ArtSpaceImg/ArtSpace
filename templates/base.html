@@ -4,9 +4,6 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}ArtSpace — сообщество художников{% endblock %}</title>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
-    <link rel="shortcut icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
-    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo.png') }}">
 
     <script>
         (function () {
@@ -19,20 +16,23 @@
         })();
     </script>
 
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
 
 <header class="nav">
     <div class="nav-inner">
-        <a href="{{ url_for('landing') }}" class="logo" title="ArtSpace">
-            <img src="{{ url_for('static', filename='img/logo.png') }}"
-                 alt="ArtSpace" class="logo-img"
+        <!-- Логотип -->
+        <a href="{{ url_for('landing') }}" class="logo" title="ArtSpace"
+           style="display:flex; align-items:center; gap:8px; text-decoration:none;">
+            <img src="{{ url_for('static', filename='img/logo.png') }}" alt="ArtSpace" class="logo-img"
                  onerror="this.style.display='none';this.nextElementSibling.style.display='grid';">
             <span class="logo-mark" style="display:none;">◈</span>
         </a>
 
-        <nav class="nav-links">
+        <!-- Десктопное меню -->
+        <nav class="nav-links hide-mobile">
             <a href="{{ url_for('feed') }}" class="{{ 'active' if request.endpoint == 'feed' }}">Лента</a>
             <a href="{{ url_for('artists') }}"
                class="{{ 'active' if request.endpoint in ('artists', 'artist_public') }}">Художники</a>
@@ -45,84 +45,188 @@
                       style="display:none; position:absolute; top:-2px; right:-8px; background:var(--rose); color:#fff; font-size:10px; font-weight:800; padding:2px 6px; border-radius:10px; line-height:1.2;">0</span>
             </a>
             {% endif %}
+            {% if current_user.is_authenticated and not current_user.has_subscription %}
             <a href="{{ url_for('pikme') }}" class="{{ 'active' if request.endpoint == 'pikme' }}"
                style="color: var(--rose); font-weight: 800;">Pikme+</a>
+            {% endif %}
         </nav>
 
-        <form class="search" action="{{ url_for('feed') }}" method="get">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2.2" stroke-linecap="round">
+        <!-- Поиск -->
+        {% if request.endpoint in ['feed', 'artists'] %}
+        <form class="search hide-mobile" action="{{ url_for('feed' if request.endpoint == 'feed' else 'artists') }}"
+              method="get">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                 stroke-linecap="round">
                 <circle cx="11" cy="11" r="7"/>
                 <path d="m20 20-3.5-3.5"/>
             </svg>
             <input type="search" name="q" value="{{ request.args.get('q', '') }}"
-                   placeholder="Поиск работ, авторов, тегов…" autocomplete="off">
-        </form> <!-- конец поиска -->
-
-        {% if current_user.is_authenticated %}
-        <a href="{{ url_for('upload') }}" class="btn btn-primary hide-mobile">+ Работа</a>
+                   placeholder="{% if request.endpoint == 'artists' %}Поиск художников...{% else %}Поиск работ и авторов...{% endif %}"
+                   autocomplete="off">
+        </form>
         {% endif %}
 
-        <!-- переключатель темы и аватарка идут дальше... -->
-        <button class="theme-toggle" id="themeToggle" type="button"
-                title="Переключить тему" aria-label="Переключить тему">
-            <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none"
-                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="4.2"/>
-                <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2
-                 M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6
-                 M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/>
-            </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none"
-                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M20.5 14.3A8.5 8.5 0 0 1 9.7 3.5a8.6 8.6 0 1 0 10.8 10.8z"/>
-            </svg>
-        </button>
-
-        {% if current_user.is_authenticated %}
-        <a href="{{ url_for('profile') }}" class="avatar avatar-btn"
-           title="Мой профиль — {{ current_user.name }}"
-           style="--h: {{ current_user.name|hue }}">
-            {% if current_user.avatar_url %}
-            <img src="{{ current_user.avatar_url }}" alt="{{ current_user.name }}" class="avatar-img">
-            {% else %}
-            {{ current_user.name|initial }}
+        <!-- Правая часть -->
+        <div class="nav-right-actions">
+            {% if current_user.is_authenticated %}
+            <a href="{{ url_for('upload') }}" class="btn btn-primary hide-mobile" style="margin-right: 10px;">+
+                Работа</a>
             {% endif %}
-        </a>
-        <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm"
-           data-action="logout" data-confirm="1">Выйти</a>
-        {% else %}
-        <a href="{{ url_for('login') }}" class="btn btn-ghost btn-sm">Войти</a>
-        <a href="{{ url_for('register') }}" class="btn btn-primary btn-sm">Регистрация</a>
-        {% endif %}
+            <button class="theme-toggle" id="themeToggle" type="button" title="Переключить тему">
+                <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                     stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="4.2"/>
+                    <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/>
+                </svg>
+                <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                     stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20.5 14.3A8.5 8.5 0 0 1 9.7 3.5a8.6 8.6 0 1 0 10.8 10.8z"/>
+                </svg>
+            </button>
+
+            {% if current_user.is_authenticated %}
+            <a href="{{ url_for('profile') }}" class="avatar avatar-btn hide-mobile" title="{{ current_user.name }}"
+               style="--h: {{ current_user.name|hue }}">
+                {% if current_user.avatar_url %}<img src="{{ current_user.avatar_url }}" alt="{{ current_user.name }}"
+                                                     class="avatar-img">{% else %}{{ current_user.name|initial }}{%
+                endif %}
+            </a>
+            <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm hide-mobile" data-action="logout"
+               data-confirm="1">Выйти</a>
+            {% else %}
+            <a href="{{ url_for('login') }}" class="btn btn-ghost btn-sm hide-mobile">Войти</a>
+            <a href="{{ url_for('register') }}" class="btn btn-primary btn-sm hide-mobile">Регистрация</a>
+            {% endif %}
+
+            <!-- Кнопка мобильного меню с бейджем -->
+            <button class="mobile-menu-btn" id="mobileMenuBtn" style="position: relative;">
+                ☰
+                <span id="mobileUnreadBadge"
+                      style="display:none; position:absolute; top:-4px; right:-6px; background:var(--rose); color:#fff; font-size:10px; font-weight:800; padding:2px 6px; border-radius:10px; line-height:1.2; border: 2px solid var(--bg-card);">0</span>
+            </button>
+        </div>
     </div>
 </header>
 
-<!-- Плавающая кнопка добавления работы (для мобильных) -->
-{% if current_user.is_authenticated %}
-<a href="{{ url_for('upload') }}" class="btn btn-primary fab-upload" title="Добавить работу">+ Работа</a>
-{% endif %}
+<!-- Мобильное меню -->
+<div class="mobile-sidebar" id="mobileSidebar">
+    <div class="mobile-sidebar-header">
+        <span>ArtSpace</span>
+        <button class="mobile-close-btn" id="mobileCloseBtn">×</button>
+    </div>
+    <nav class="mobile-nav-links">
+        <a href="{{ url_for('feed') }}">
+            <svg class="nav-icon" viewBox="0 0 24 24">
+                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                <polyline points="9 22 9 12 15 12 15 22"/>
+            </svg>
+            Лента
+        </a>
+        <a href="{{ url_for('artists') }}">
+            <svg class="nav-icon" viewBox="0 0 24 24">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                <circle cx="9" cy="7" r="4"/>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+            Художники
+        </a>
+        <a href="{{ url_for('learn') }}">
+            <svg class="nav-icon" viewBox="0 0 24 24">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            </svg>
+            Обучение
+        </a>
+
+        {% if current_user.is_authenticated %}
+        <a href="{{ url_for('chats') }}" style="display: flex; align-items: center; justify-content: space-between;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <svg class="nav-icon" viewBox="0 0 24 24">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                </svg>
+                Сообщения
+            </div>
+            <span id="mobileMenuUnreadBadge"
+                  style="display:none; background:var(--rose); color:#fff; font-size:11px; font-weight:800; padding:2px 8px; border-radius:10px;">0</span>
+        </a>
+        <a href="{{ url_for('profile') }}">
+            <svg class="nav-icon" viewBox="0 0 24 24">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                <circle cx="12" cy="7" r="4"/>
+            </svg>
+            Профиль
+        </a>
+        <a href="{{ url_for('upload') }}" style="color:var(--accent); font-weight:700;">
+            <svg class="nav-icon" style="stroke:var(--accent);" viewBox="0 0 24 24">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+            Добавить работу
+        </a>
+        <a href="{{ url_for('logout') }}" style="color: #ff4d4d; font-weight: 600;">
+            <svg class="nav-icon" style="stroke:#ff4d4d;" viewBox="0 0 24 24">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                <polyline points="16 17 21 12 16 7"/>
+                <line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+            Выйти
+        </a>
+        {% else %}
+        <a href="{{ url_for('login') }}" style="color: var(--accent); font-weight: 700; margin-top: 10px;">
+            <svg class="nav-icon" style="stroke:var(--accent);" viewBox="0 0 24 24">
+                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+                <polyline points="10 17 15 12 10 7"/>
+                <line x1="15" y1="12" x2="3" y2="12"/>
+            </svg>
+            Войти
+        </a>
+        <a href="{{ url_for('register') }}" style="color: var(--accent); font-weight: 700;">
+            <svg class="nav-icon" style="stroke:var(--accent);" viewBox="0 0 24 24">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                <circle cx="8.5" cy="7" r="4"/>
+                <line x1="20" y1="8" x2="20" y2="14"/>
+                <line x1="23" y1="11" x2="17" y2="11"/>
+            </svg>
+            Регистрация
+        </a>
+        {% endif %}
+
+        {% if current_user.is_authenticated and not current_user.has_subscription %}
+        <a href="{{ url_for('pikme') }}" style="color:var(--rose); font-weight:800; margin-top: 10px;">
+            <svg class="nav-icon" style="stroke:var(--rose);" viewBox="0 0 24 24">
+                <polygon
+                        points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+            </svg>
+            Pikme+
+        </a>
+        {% endif %}
+    </nav>
+</div>
+<div class="mobile-overlay" id="mobileOverlay"></div>
 
 <main class="wrap">
+    {% if request.endpoint in ['feed', 'artists'] %}
+    <div class="mobile-search-container">
+        <form action="{{ url_for('feed' if request.endpoint == 'feed' else 'artists') }}" method="get">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                 stroke-linecap="round">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="m20 20-3.5-3.5"/>
+            </svg>
+            <input type="search" name="q" value="{{ request.args.get('q', '') }}"
+                   placeholder="{% if request.endpoint == 'artists' %}Поиск художников...{% else %}Поиск работ и авторов...{% endif %}"
+                   autocomplete="off">
+        </form>
+    </div>
+    {% endif %}
+
     {% block content %}{% endblock %}
 </main>
 
-<!-- Модальное окно подтверждения -->
-<div class="modal" id="confirmModal" hidden>
-    <div class="modal-backdrop" data-modal-close></div>
-    <div class="modal-card" role="dialog" aria-modal="true"
-         aria-labelledby="confirmTitle">
-        <h2 id="confirmTitle">Подтверждение</h2>
-        <p id="confirmText" class="modal-text"></p>
-        <div class="modal-actions">
-            <button type="button" class="btn btn-ghost" data-modal-close>Отмена</button>
-            <button type="button" class="btn btn-primary" id="confirmOk">Подтвердить</button>
-        </div>
-    </div>
-</div>
+<!-- Лайтбокс -->
 <div class="lightbox" id="lightbox" hidden aria-hidden="true">
     <div class="lightbox-backdrop" data-lb-close></div>
-
     <div class="lightbox-stage">
         <button class="lb-close" data-lb-close type="button" title="Закрыть (Esc)">×</button>
 
@@ -151,89 +255,64 @@
             <div class="lb-actions">
                 <button class="action-btn like" id="lbLike" type="button">
           <span class="ico">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none"
-                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round">
               <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.8z"/>
             </svg>
           </span>
                     <span class="count" id="lbLikeCount">0</span>
                 </button>
-                <button class="action-btn" id="lbCommentFocus" type="button">
-          <span class="ico">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none"
-                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.3 9.3 0 0 1-4-.9L3 21l1.9-4.6A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z"/>
-            </svg>
-          </span>
-                    <span class="count" id="lbCommentCount">0</span>
-                </button>
             </div>
 
             <div class="comments lb-comments" id="lbComments"></div>
 
-            {% if current_user.is_authenticated %}
             <form class="comment-form" id="lbCommentForm">
-                <input class="comment-input" type="text" id="lbCommentInput"
-                       placeholder="Ваш комментарий…" maxlength="400" autocomplete="off">
+                <input class="comment-input" type="text" id="lbCommentInput" placeholder="Ваш комментарий…"
+                       maxlength="400" autocomplete="off">
                 <button class="send" type="submit" title="Отправить">
-            <span class="ico">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none"
-                   stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 2 11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>
-              </svg>
-            </span>
+          <span class="ico">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 2 11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>
+            </svg>
+          </span>
                 </button>
             </form>
-            {% else %}
-            <div class="comment-login-hint">
-                <a href="{{ url_for('login') }}">Войдите</a>, чтобы лайкать и комментировать.
-            </div>
-            {% endif %}
         </aside>
     </div>
 </div>
 
-<!-- Модалка выбора плашки Pikme+ -->
-<div class="modal" id="nameplateModal" hidden>
-    <div class="modal-backdrop" data-plate-close></div>
-    <div class="modal-card" role="dialog" aria-modal="true" style="width:min(600px,100%)">
-        <h2>Стиль Pikme+</h2>
-        <p class="hint" style="margin-bottom:0;">Выберите эффект, который будет отображаться на ваших карточках и
-            комментариях.</p>
-
-        <div class="plates-grid">
-            {% set plates = [
-            ('plate-1', 'Rose'), ('plate-2', 'Amethyst'), ('plate-3', 'Ocean'),
-            ('plate-4', 'Emerald'), ('plate-5', 'Sunset'), ('plate-6', 'Gold'),
-            ('plate-7', 'Crimson'), ('plate-8', 'Mint'), ('plate-9', 'Cyber'),
-            ('plate-10', 'Galaxy'), ('plate-11', 'Frost'), ('plate-12', 'Obsidian'),
-            ('plate-13', 'Lava'), ('plate-14', 'Sky'), ('plate-15', 'Void'),
-            ('plate-16', 'Toxic'), ('plate-17', 'Neon'), ('plate-18', 'Retro'),
-            ('plate-19', 'Checker'), ('plate-20', 'Aurora')
-            ] %}
-            {% for code, name in plates %}
-            <div class="plate-option {{ code }}{% if current_user.nameplate == code %} active{% endif %}"
-                 data-plate="{{ code }}">
-                <span>{{ name }}</span>
-            </div>
-            {% endfor %}
-            <div class="plate-option{% if not current_user.nameplate %} active{% endif %}"
-                 data-plate=""
-                 style="background:var(--bg-soft-2); border:1px dashed var(--border-strong);">
-                <span>Без эффекта</span>
-            </div>
-        </div>
-
-        <div class="modal-actions">
-            <button type="button" class="btn btn-ghost" data-plate-close>Отмена</button>
-            <button type="button" class="btn btn-primary" id="saveNameplate">Сохранить</button>
+<!-- Модалка аватара -->
+<div class="avatar-modal" id="avatarModal" hidden>
+    <div class="avatar-modal-backdrop" id="avatarModalBackdrop"></div>
+    <div class="avatar-modal-content">
+        <img id="avatarModalImg" src="" alt="Аватар">
+        <div class="avatar-modal-actions">
+            <a id="avatarDownloadBtn" href="" download="avatar.jpg" class="btn btn-primary btn-sm">Скачать</a>
+            <button class="btn btn-ghost btn-sm" id="avatarModalClose">Закрыть</button>
         </div>
     </div>
 </div>
 
+<!-- Модалка для галереи чата -->
+<div class="media-modal" id="mediaModal" hidden>
+    <div class="media-modal-backdrop" id="mediaModalBackdrop"></div>
+    <button class="media-modal-close" id="mediaModalClose">×</button>
+    <a class="media-modal-download" id="mediaModalDownload" href="" download title="Скачать">⬇</a>
+    <button class="media-modal-prev" id="mediaModalPrev" style="display:none;">‹</button>
+    <div class="media-modal-content">
+        <img id="mediaModalImg" src="" style="display:none;">
+        <video id="mediaModalVideo" controls style="display:none;"></video>
+    </div>
+
+    <!-- Миниатюры для медиа-галереи -->
+    <div class="media-modal-thumbs" id="mediaModalThumbs" hidden></div>
+
+    <button class="media-modal-next" id="mediaModalNext" style="display:none;">›</button>
+</div>
+
 <footer class="site-footer">
     <div class="footer-inner">
-        <!-- 1. Информация о нас -->
         <div class="footer-col">
             <div class="footer-logo">◈ ArtSpace</div>
             <p class="footer-desc">Сообщество художников. Делитесь творчеством, вдохновляйтесь и находите
@@ -246,18 +325,20 @@
             </a>
         </div>
 
-        <!-- 2. Поддержать автора -->
         <div class="footer-col">
             <h4 class="footer-title">Поддержать проект</h4>
             <p class="footer-desc">ArtSpace развивается благодаря вам. Любая поддержка помогает нам делать платформу
                 лучше.</p>
             <a href="https://www.donationalerts.com/r/havol" target="_blank" rel="noopener"
                class="btn btn-primary btn-sm" style="margin-top:8px;">
-                ❤️ Поддержать автора
+                <svg class="inline-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.8z"/>
+                </svg>
+                Поддержать автора
             </a>
         </div>
 
-        <!-- 3. Обратная связь -->
         <div class="footer-col">
             <h4 class="footer-title">Обратная связь</h4>
             <form id="contactForm" class="footer-form">
@@ -270,64 +351,46 @@
     </div>
 
     <div class="footer-bottom">
-        &copy; {{ now().year if now is defined else '2026' }} ArtSpace. Все права защищены.
+        &copy; 2026 ArtSpace. Все права защищены.
     </div>
 </footer>
 
-<!-- Мобильное нижнее меню навигации -->
-<nav class="mobile-bottom-nav">
-    <a href="{{ url_for('feed') }}" class="{% if request.endpoint == 'feed' %}active{% endif %}">
-        <svg viewBox="0 0 24 24">
-            <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-            <polyline points="9 22 9 12 15 12 15 22"/>
+<!-- Контекстное меню для комментариев -->
+<div id="commentContextMenu" class="context-menu" style="display:none;">
+    <button class="context-item" id="ctxCommentReplyBtn">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 17 4 12 9 7"></polyline>
+            <path d="M20 18v-2a4 4 0 0 0-4-4H4"></path>
         </svg>
-        <span>Лента</span>
-    </a>
-    <a href="{{ url_for('artists') }}"
-       class="{% if request.endpoint in ('artists', 'artist_public') %}active{% endif %}">
-        <svg viewBox="0 0 24 24">
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-            <circle cx="9" cy="7" r="4"/>
-            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+        Ответить
+    </button>
+    <button class="context-item" id="ctxCommentEditBtn">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
         </svg>
-        <span>Художники</span>
-    </a>
-    <a href="{{ url_for('learn') }}" class="{% if request.endpoint == 'learn' %}active{% endif %}">
-        <svg viewBox="0 0 24 24">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+        Изменить
+    </button>
+    <button class="context-item delete" id="ctxCommentDeleteBtn">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18"></path>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
         </svg>
-        <span>Обучение</span>
-    </a>
-    {% if current_user.is_authenticated %}
-    <a href="{{ url_for('profile') }}" class="{% if request.endpoint == 'profile' %}active{% endif %}">
-        <svg viewBox="0 0 24 24">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-            <circle cx="12" cy="7" r="4"/>
-        </svg>
-        <span>Профиль</span>
-    </a>
-    {% else %}
-    <a href="{{ url_for('login') }}" class="{% if request.endpoint == 'login' %}active{% endif %}">
-        <svg viewBox="0 0 24 24">
-            <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
-            <polyline points="10 17 15 12 10 7"/>
-            <line x1="15" y1="12" x2="3" y2="12"/>
-        </svg>
-        <span>Войти</span>
-    </a>
-    {% endif %}
-</nav>
+        Удалить
+    </button>
+</div>
 
 <div class="toast" id="toast"></div>
 
 <script>
     window.ARTSPACE = {
-  user: {{ (current_user.name if current_user.is_authenticated else 'Гость')|tojson }},
-  userId: {{ (current_user.id if current_user.is_authenticated else 'null')|tojson }},
-  isAdmin: {{ 'true' if current_user.is_admin else 'false' }}
-};
+      user: {{ (current_user.name if current_user.is_authenticated else 'Гость')|tojson }},
+      userId: {{ (current_user.id if current_user.is_authenticated else 'null')|tojson }},
+      isAdmin: {{ 'true' if current_user.is_admin else 'false' }}
+    };
 </script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>

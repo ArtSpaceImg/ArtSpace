@@ -7,6 +7,13 @@
     <p>Авторы, которые делятся своими работами в сообществе.</p>
 </section>
 
+{% if q %}
+<div style="margin-bottom:20px; font-size:15px;">
+    Результаты поиска по запросу: <b>«{{ q }}»</b>
+    <a href="{{ url_for('artists') }}" style="color:var(--accent); margin-left:10px; font-size:13px;">Сбросить</a>
+</div>
+{% endif %}
+
 <section class="artists-grid">
     {% if not artists %}
     <div class="empty">

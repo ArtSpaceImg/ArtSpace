@@ -1,127 +1,154 @@
 <article class="card" data-id="{{ art.id }}">
-  <div class="art-wrap {% if art.images|length > 1 %}art-grid grid-{{ art.images|length }}{% endif %}">
-    {% for url in art.images %}
-      <img class="art-img" src="{{ url }}" alt="{{ art.title }}"
-           loading="lazy" data-index="{{ loop.index0 }}">
-    {% endfor %}
-  </div>
-
-  <div class="card-body">
-    <!-- Область автора (с эффектом при наведении) -->
-    <div class="author-row">
-      <div class="nameplate-area {% if art.author_nameplate %}{{ art.author_nameplate }}{% endif %}">
-        <a href="{{ url_for('artist_public', user_id=art.author_id) }}"
-           class="avatar" style="--h: {{ art.author_name|hue }}">
-          {% if art.author_avatar %}
-            <img src="{{ art.author_avatar }}" alt="{{ art.author_name }}" class="avatar-img">
-          {% else %}
-            {{ art.author_name|initial }}
-          {% endif %}
-        </a>
-        <div class="author-text">
-          <a href="{{ url_for('artist_public', user_id=art.author_id) }}"
-             class="author-name">
-            <span{% if art.author_name_color %} style="color:{{ art.author_name_color }}"{% endif %}>{{ art.author_name }}</span>
-            {% if art.author_has_subscription %}<span class="badge-pikme" title="Pikme+">pikme</span>{% endif %}
-            {% if art.author_is_followed_by_me %}<span class="mini-badge-following" title="Вы подписаны">✓</span>{% endif %}
-          </a>
-          <div class="meta">{{ art.created_at|humanize }}</div>
-        </div>
-      </div>
-
-      {% if current_user.is_authenticated and (current_user.id == art.author_id or current_user.is_admin) %}
-        <button class="icon-btn" type="button" data-action="delete-post" title="Удалить работу">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none"
-               stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/>
-          </svg>
-        </button>
-      {% endif %}
+    <div class="art-wrap {% if art.images|length > 1 %}art-grid grid-{{ art.images|length }}{% endif %}">
+        {% for url in art.images %}
+        <img class="art-img" src="{{ url }}" alt="{{ art.title }}"
+             loading="lazy" data-index="{{ loop.index0 }}">
+        {% endfor %}
     </div>
 
-    <!-- Заголовок и остальной контент на своих местах -->
-    <h3 class="art-title">{{ art.title }}</h3>
+    <div class="card-body">
+        <!-- Область автора (с эффектом при наведении) -->
+        <div class="author-row">
+            <div class="nameplate-area {% if art.author_nameplate %}{{ art.author_nameplate }}{% endif %}">
+                <a href="{{ url_for('artist_public', user_id=art.author_id) }}"
+                   class="avatar" style="--h: {{ art.author_name|hue }}">
+                    {% if art.author_avatar %}
+                    <img src="{{ art.author_avatar }}" alt="{{ art.author_name }}" class="avatar-img">
+                    {% else %}
+                    {{ art.author_name|initial }}
+                    {% endif %}
+                </a>
+                <div class="author-text">
+                    <a href="{{ url_for('artist_public', user_id=art.author_id) }}"
+                       class="author-name">
+                        <span{% if art.author_name_color %} style="color:{{ art.author_name_color }}"{% endif %}>{{
+                        art.author_name }}</span>
+                        {% if art.author_has_subscription %}<span class="badge-pikme" title="Pikme+">pikme</span>{%
+                        endif %}
+                        {% if art.author_is_followed_by_me %}<span class="mini-badge-following"
+                                                                   title="Вы подписаны">✓</span>{% endif %}
+                    </a>
+                    <div class="meta">{{ art.created_at|humanize }}</div>
+                </div>
+            </div>
 
-    {% if art.description %}
-      <p class="art-desc">{{ art.description }}</p>
-    {% endif %}
+            {% if current_user.is_authenticated and (current_user.id == art.author_id or current_user.is_admin) %}
+            <button class="icon-btn" type="button" data-action="delete-post" title="Удалить работу">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none"
+                     stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 6h18"/>
+                    <path d="M8 6V4h8v2"/>
+                    <path d="M6 6l1 14h10l1-14"/>
+                </svg>
+            </button>
+            {% endif %}
+        </div>
 
-    {% if art.tags %}
-      <div class="tags">
-        {% for tag in art.tags %}<span class="tag">#{{ tag }}</span>{% endfor %}
-      </div>
-    {% endif %}
+        <!-- Заголовок и остальной контент на своих местах -->
+        <h3 class="art-title">{{ art.title }}</h3>
 
-    <div class="actions">
-      <button class="action-btn like {{ 'active' if art.liked_by_me }}" data-action="like" type="button">
+        {% if art.description %}
+        <p class="art-desc">{{ art.description }}</p>
+        {% endif %}
+
+        {% if art.tags %}
+        <div class="tags">
+            {% for tag in art.tags %}<span class="tag">#{{ tag }}</span>{% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="actions">
+            <button class="action-btn like {{ 'active' if art.liked_by_me }}" data-action="like" type="button">
         <span class="ico">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
                stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.8z"/>
           </svg>
         </span>
-        <span class="count" data-role="likes">{{ art.likes }}</span>
-      </button>
-      <button class="action-btn" data-action="focus-comment" type="button" title="Комментарии">
+                <span class="count" data-role="likes">{{ art.likes }}</span>
+            </button>
+            <button class="action-btn" data-action="focus-comment" type="button" title="Комментарии">
         <span class="ico">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
                stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.3 9.3 0 0 1-4-.9L3 21l1.9-4.6A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z"/>
           </svg>
         </span>
-        <span class="count" data-role="comment-count">{{ art.comments|length }}</span>
-      </button>
-    </div>
-
-    <div class="comments" data-role="comments">
-      {% if not art.comments %}
-        <div class="no-comments">Пока нет комментариев — будьте первым!</div>
-      {% endif %}
-      {% for c in art.comments %}
-        <div class="comment" data-comment-id="{{ c.id }}">
-          <div class="nameplate-area {% if c.author_nameplate %}{{ c.author_nameplate }}{% endif %}">
-            <div class="avatar sm" style="--h: {{ c.author_name|hue }}">
-              {% if c.author_avatar %}
-                <img src="{{ c.author_avatar }}" alt="{{ c.author_name }}" class="avatar-img">
-              {% else %}
-                {{ c.author_name|initial }}
-              {% endif %}
-            </div>
-            <div class="comment-body">
-              <div class="comment-head">
-                <span class="comment-author"{% if c.author_name_color %} style="color:{{ c.author_name_color }}"{% endif %}>{{ c.author_name }}</span>
-                {% if c.author_has_subscription %}<span class="badge-pikme">pikme</span>{% endif %}
-                <span class="comment-time">{{ c.created_at|humanize }}</span>
-                {% if current_user.is_authenticated and (current_user.id == c.author_id or current_user.is_admin) %}
-                  <button class="icon-btn tiny" type="button" data-action="delete-comment" title="Удалить">
-                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
-                         stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M18 6 6 18M6 6l12 12"/>
-                    </svg>
-                  </button>
-                {% endif %}
-              </div>
-              <div class="comment-text">{{ c.text }}</div>
-            </div>
-          </div>
+                <span class="count" data-role="comment-count">{{ art.comments|length }}</span>
+            </button>
         </div>
-      {% endfor %}
-    </div>
 
-    {% if current_user.is_authenticated %}
-      <form class="comment-form" data-action="comment">
-        <input class="comment-input" type="text" name="text" placeholder="Ваш комментарий…" maxlength="400" autocomplete="off">
-        <button class="send" type="submit" title="Отправить">
+        <div class="comments" data-role="comments">
+            {% if not art.comments %}
+            <div class="no-comments">Пока нет комментариев — будьте первым!</div>
+            {% endif %}
+            {% for c in art.comments %}
+            <div class="comment" data-comment-id="{{ c.id }}" data-author-id="{{ c.author_id }}">
+                <div class="nameplate-area {% if c.author_nameplate %}{{ c.author_nameplate }}{% endif %}">
+                    <div class="avatar sm" style="--h: {{ c.author_name|hue }}">
+                        {% if c.author_avatar %}
+                        <img src="{{ c.author_avatar }}" alt="{{ c.author_name }}" class="avatar-img">
+                        {% else %}
+                        {{ c.author_name|initial }}
+                        {% endif %}
+                    </div>
+                    <div class="comment-body">
+                        <div class="comment-head">
+                            <span class="comment-author" {% if c.author_name_color %}
+                                  style="color:{{ c.author_name_color }}" {% endif %}>{{ c.author_name }}</span>
+                            {% if c.author_has_subscription %}<span class="badge-pikme">pikme</span>{% endif %}
+                            <span class="comment-time">{{ c.created_at|humanize }}</span>
+                            {% if current_user.is_authenticated and (current_user.id == c.author_id or
+                            current_user.is_admin) %}
+                            <button class="icon-btn tiny" type="button" data-action="delete-comment" title="Удалить">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
+                                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M18 6 6 18M6 6l12 12"/>
+                                </svg>
+                            </button>
+                            {% endif %}
+                        </div>
+                        {% if c.reply_to %}
+                        <div class="comment-reply-block" data-reply-id="{{ c.reply_to.id }}">
+                            <span style="font-weight:bold; color:var(--accent)">{{ c.reply_to.author }}</span>:
+                            {{ c.reply_to.text[:50] }}...
+                        </div>
+                        {% endif %}
+
+                        <div class="comment-text">{{ c.text }}</div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Превью ответа на комментарий -->
+        <div class="comment-reply-preview" style="display:none;">
+            <div class="reply-content">
+                <span class="reply-author"></span>
+                <span class="reply-text"></span>
+            </div>
+            <button type="button" class="cancel-reply-btn">×</button>
+        </div>
+
+        <form class="comment-form" data-action="comment">
+            <!-- ... поле ввода ... -->
+
+            {% if current_user.is_authenticated %}
+            <form class="comment-form" data-action="comment">
+                <input class="comment-input" type="text" name="text" placeholder="Ваш комментарий…" maxlength="400"
+                       autocomplete="off">
+                <button class="send" type="submit" title="Отправить">
           <span class="ico">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
                  stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <path d="M22 2 11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>
             </svg>
           </span>
-        </button>
-      </form>
-    {% else %}
-      <div class="comment-login-hint"><a href="{{ url_for('login') }}">Войдите</a>, чтобы комментировать.</div>
-    {% endif %}
-  </div>
+                </button>
+            </form>
+            {% else %}
+            <div class="comment-login-hint"><a href="{{ url_for('login') }}">Войдите</a>, чтобы комментировать.</div>
+            {% endif %}
+    </div>
 </article>

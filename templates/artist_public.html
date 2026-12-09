@@ -2,11 +2,12 @@
 {% block title %}{{ artist.name }} — ArtSpace{% endblock %}
 
 {% block content %}
-<section class="profile-hero {% if artist.nameplate %}pikme-row {{ artist.nameplate }}{% endif %}"
-         style="padding: 12px; margin: -12px -12px 24px;">
-    <div class="banner"
-         {% if artist.banner_url %}style="background-image:url('{{ artist.banner_url }}')" {% endif %}>
-    </div>
+<section class="profile-hero">
+    {% if artist.has_subscription and artist.banner_url %}
+    <div class="banner" style="background-image:url('{{ artist.banner_url }}')"></div>
+    {% else %}
+    <div class="banner"></div>
+    {% endif %}
 
     <div class="profile-header">
         <div class="profile-avatar avatar" style="--h: {{ artist.name|hue }}">
@@ -68,6 +69,16 @@
             </button>
             {% endif %}
 
+            {% if current_user.is_admin and current_user.id != artist.id %}
+            <button type="button" class="btn btn-ghost btn-sm"
+                    data-action="admin-toggle-admin"
+                    data-user-id="{{ artist.id }}"
+                    data-is-admin="{{ '1' if artist.is_admin else '0' }}">
+                {{ 'Забрать права админа' if artist.is_admin else 'Выдать права админа' }}
+            </button>
+            {% endif %}
+
+
             {% if current_user.is_admin %}
             {% if artist.avatar_url %}
             <button type="button" class="btn btn-ghost btn-sm"
@@ -81,6 +92,19 @@
                     data-user-id="{{ artist.id }}">Удалить баннер
             </button>
             {% endif %}
+            {% endif %}
+            {% if current_user.is_admin and current_user.id != artist.id %}
+            <button type="button" class="btn btn-ghost btn-sm"
+                    style="color:var(--rose); border-color:var(--rose-border); margin-left: auto;"
+                    data-action="admin-delete-user"
+                    data-user-id="{{ artist.id }}">
+                <svg class="inline-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+                Удалить пользователя
+            </button>
             {% endif %}
         </div>
     </div>

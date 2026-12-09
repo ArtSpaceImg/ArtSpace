@@ -24,6 +24,28 @@
 </div>
 
 <section class="feed">
+    {% if q and users %}
+    <div class="search-users-block">
+        <h3 class="search-users-title">Найденные авторы</h3>
+        <div class="search-users-grid">
+            {% for u in users %}
+            <a href="{{ url_for('artist_public', user_id=u.id) }}"
+               class="artist-card {% if u.nameplate %}{{ u.nameplate }}{% endif %}" style="padding:12px; gap:10px;">
+                <div class="avatar" style="--h: {{ u.name|hue }}">
+                    {% if u.avatar_url %}<img src="{{ u.avatar_url }}" class="avatar-img">{% else %}{{ u.name|initial
+                    }}{% endif %}
+                </div>
+                <div class="artist-body">
+                    <div class="artist-name">
+                        <span {% if u.name_color %}style="color:{{ u.name_color }}" {% endif %}>{{ u.name }}</span>
+                        {% if u.has_subscription %}<span class="badge-pikme">pikme</span>{% endif %}
+                    </div>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
     {% if not artworks %}
     <div class="empty">
         {% if feed == 'following' %}

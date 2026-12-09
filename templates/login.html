@@ -3,23 +3,33 @@
 
 {% block content %}
 <section class="hero">
-  <h1>Вход</h1>
-  <p>Войдите, чтобы лайкать, комментировать и загружать работы.</p>
+    <h1>Вход</h1>
+    <p>Войдите, чтобы лайкать, комментировать и загружать работы.</p>
 </section>
 
 <form method="post" class="panel narrow" autocomplete="off">
-  <label class="field">
-    <span>Email</span>
-    <input type="email" name="email" required>
-  </label>
-  <label class="field">
-    <span>Пароль</span>
-    <input type="password" name="password" required>
-  </label>
-  {% if error %}<div class="flash">{{ error }}</div>{% endif %}
-  <button class="btn btn-primary" type="submit">Войти</button>
-  <p class="hint">
-    Нет аккаунта? <a href="{{ url_for('register') }}">Зарегистрироваться</a>
-  </p>
+    <label class="field">
+        <span>Email</span>
+        <input type="email" name="email" required>
+    </label>
+    <label class="field">
+        <span>Пароль</span>
+        <div class="password-wrapper">
+            <input type="password" name="password" id="pwdInput" required minlength="8">
+            <button type="button" class="toggle-pwd" onclick="togglePassword('pwdInput', this)">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+            </button>
+        </div>
+    </label>
+    {% if error %}
+    <div class="flash">{{ error }}</div>
+    {% endif %}
+    <button class="btn btn-primary" type="submit">Войти</button>
+    <p class="hint">
+        Нет аккаунта? <a href="{{ url_for('register') }}">Зарегистрироваться</a>
+    </p>
 </form>
 {% endblock %}

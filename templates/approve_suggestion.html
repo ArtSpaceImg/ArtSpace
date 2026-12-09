@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Подтверждение статьи — ArtSpace{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Подтверждение статьи</h1>
+  <p>Проверьте материал перед публикацией.</p>
+</section>
+
+<div class="panel">
+  <h2 class="panel-title">{{ suggestion.title }}</h2>
+  {% if suggestion.image %}<img src="{{ suggestion.image }}" style="max-width:100%; border-radius:12px; margin-bottom:16px;">{% endif %}
+  <p>{{ suggestion.description }}</p>
+  {% if suggestion.link %}<p><a href="{{ suggestion.link }}" target="_blank">{{ suggestion.link }}</a></p>{% endif %}
+  
+  <form method="post">
+    <button type="submit" class="btn btn-primary">Опубликовать</button>
+    <a href="{{ url_for('learn') }}" class="btn btn-ghost">Отмена</a>
+  </form>
+</div>
+{% endblock %}

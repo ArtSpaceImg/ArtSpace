@@ -29,8 +29,7 @@
     Изображения
     {% if current_user.has_subscription %}(до 6 файлов){% else %}(только 2 без Pikme+){% endif %}
   </span>
-        <input type="file" name="files" accept="image/*"
-               {% if current_user.has_subscription %}multiple{% endif %}
+        <input type="file" name="files" accept="image/*" multiple
                data-max-files="{{ 6 if current_user.has_subscription else 2 }}"
                id="filesInput">
     </label>
@@ -79,7 +78,7 @@
           reader.readAsDataURL(file);
         });
         if (e.target.files.length > maxFiles) {
-          alert(`Максимум ${maxFiles} изображени${maxFiles === 1 ? 'е' : 'я'}. Подписка Pikme+ позволяет загружать до 4.`);
+          alert(`Максимум ${maxFiles} изображени${maxFiles === 1 ? 'е' : 'я'}. Подписка Pikme+ позволяет загружать до 6.`);
         }
       });
     }
